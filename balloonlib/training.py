@@ -161,23 +161,22 @@ def loss(
         )
         bold_pinn = 100*(0.01/data_params['drive_area'])*bold_pinn
         
-        samples_index, valid = timeBall(data_params["Bold_data_time"], Bold_pinn_time)
-        assert bool(valid.all()), f"{int((~valid).sum())} acquisition times fall outside the stimulus grid"
-        
-        tmatch = Bold_pinn_time[samples_index]
-        assert float((tmatch - data_params["Bold_data_time"].squeeze()).abs().max()) <= 0.005 + 1e-9
+        idx = data_params.get("samples_index")
+        if idx is None:                                   # loss() called without train()
+            idx, valid = timeBall(data_params["Bold_data_time"], Bold_pinn_time)
+            assert bool(valid.all()), f"{int((~valid).sum())} acquisition times fall outside the stimulus grid"
+            data_params["samples_index"] = idx
 
         noise = data_params.get("noise_model")
         if noise is None:                     # white-noise term (unchanged behaviour)
-            bold_res = torch.add(bold_pinn[samples_index], - Bold_data)
+            bold_res = torch.add(bold_pinn[idx], - Bold_data)
             assert bold_res.shape == Bold_data.shape, f"broadcast: {tuple(bold_res.shape)}"
             offset = -torch.mean(bold_res).detach()
         
             bold_loss = meFn(torch.add(bold_res, offset), torch.zeros_like(bold_res))
         else:                                 # AR(1)-whitened term (balloonlib.ar1_whitening)
-            bold_loss = noise.loss(bold_pinn[samples_index], Bold_data,
+            bold_loss = noise.loss(bold_pinn[idx], Bold_data,
                                    data_params["Bold_data_time"], meFn)
-                
     else:
         bold_loss = ode_loss.new_zeros(())
 
@@ -186,12 +185,15 @@ def loss(
                 
 
     # Initial condition and boundary losses
-    if Balloon_params["time_border_I"] == 0:
+    ic_active = Balloon_params.get("ic_active")
+    if ic_active is None:                                   # loss() called directly, not via train()
+        ic_active = bool(Balloon_params["time_border_I"] == 0)
+    
+    if ic_active:
         # tmp_cauchy = torch.cat([Balloon_params["W"]*(output-1), hrf_pinn, d2findt2, d2mtdt2, dfindt, dmdt, dvdt, dqdt], dim=1)#, dpredt_num], dim=1)
         tmp_cauchy = torch.cat([output-1, hrf_pinn, d2findt2, d2mtdt2, dfindt, dmdt, dvdt, dqdt], dim=1)#, dpredt_num], dim=1)
         cauchy_ic = torch.index_select(tmp_cauchy, dim=0, index=Balloon_params["tmp_index"])
         ic_loss = meFn(cauchy_ic, torch.zeros_like(cauchy_ic))
-        
     else:
         ic_loss = ode_loss.new_zeros(())
 
@@ -226,7 +228,7 @@ def train(
     data_params=None,
     random=False,
     every=3,
-    loss_weights={"ode": [1.0], "ic": [1.0], "bold": [1.0], "other": [1.]},
+    loss_weights=None,
     scheduler=None,
     dtype=None,
     device=None,
@@ -293,14 +295,19 @@ def train(
     soft_amp = SigmoidClamp(from_val = 0, to_val=1)
     amp_0 = 1e1
     amp_i = 1e1
+    
+    if loss_weights is None:
+        loss_weights = {"ode": [1.0], "bold": [1.0], "ic": [1.0], "other": [1.0]}   # no trailing comma
+
     if balancer is not None:
         # The balancer owns the weighting: no amp rescaling, and never mutate
         # the caller's (or the default argument's) weight lists.
         amp = {k: 1.0 for k in amp}
         loss_weights = {k: list(v) for k, v in loss_weights.items()}
+
     loss_trace = {key: [] for key in loss_weights.keys()}
     total_trace = {"total": []}
-    # data = {}
+    trace_keys = list(loss_trace)            # keys of loss_weights, in its order
     
     if ("Bold_ode" in data_params) & ("Bold_Signal" in data_params):
         raise TypeError("Bold and Bold_segments cannot both be included during training")
@@ -347,6 +354,7 @@ def train(
             "W":int(Balloon_params["time_border_mask"].sum())**(0.5)
         }
     )
+    Balloon_params["ic_active"] = bool(Balloon_params["time_border_I"] == 0)
     if not random:
         epsilon = pinn_time.new_zeros(num_iter)
     else:
@@ -386,15 +394,26 @@ def train(
             stmxblck=data_params["stim_x_block"],
         )
         onset = int((stimuli.flatten()> 0).nonzero()[0])
+        
+        Bold_pinn_time = torch.arange(0, stimuli_time[-1], 0.01)
+        Bold_data_time = data_params["t0"] + torch.arange(data_params["Bold_Signal"].shape[0]) * data_params["TR"]
+        
+        samples_index, valid = timeBall(Bold_data_time, Bold_pinn_time)
+        assert bool(valid.all()), f"{int((~valid).sum())} acquisition times fall outside the stimulus grid"
+        
+        tmatch = Bold_pinn_time[samples_index]
+        assert float((tmatch - Bold_data_time.squeeze()).abs().max()) <= 0.005 + 1e-9
+        
         data_params.update(
             {
-                "Bold_data_time": data_params["t0"] + torch.arange(data_params["Bold_Signal"].shape[0]) * data_params["TR"],
+                "Bold_data_time": Bold_data_time,
                 "stimulus": stimulus.view(-1, 1),
                 "stimulus_time": stimulus_time,
                 "stimuli": stimuli,
                 "stimuli_time": stimuli_time,
                 "stimuli_Onset": onset,
-                "stimuli_t_max":stimuli_time[-1], 
+                "stimuli_t_max":stimuli_time[-1],
+                "samples_index": samples_index.to(device),
             }
         )
     scaler = torch.amp.GradScaler(device.type, enabled=use_amp)
@@ -463,13 +482,14 @@ def train(
 
         if scheduler is not None and scaler.get_scale() >= scale_before_step:
             scheduler.step()
-        total_trace["total"].append(loss_dict["total"].detach().item())
-        
-        for name_t, name_d in zip(loss_trace.keys(), loss_dict.keys()):
-            if name_t == name_d:
-                loss_trace[name_t].append(loss_dict[name_d].detach().item())
-            else:
-                raise ValueError(f"Loss name mismatch: {name_t} != {name_d}")
+
+        missing = [k for k in trace_keys if k not in loss_dict]     # name check, keys only, any order
+        if missing:
+            raise ValueError(f"Loss name mismatch: {missing} not in {list(loss_dict)}")
+        vals = torch.stack([loss_dict[k].detach() for k in trace_keys + ["total"]]).tolist()   # one GPU→CPU wait
+        for k, v in zip(trace_keys, vals):
+            loss_trace[k].append(v)
+        total_trace["total"].append(vals[-1])
 
         if every != 0 and (i + 1) % every == 0:
             print(f"{i + 1}th Iter:")
