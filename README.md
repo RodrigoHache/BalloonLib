@@ -50,18 +50,20 @@ pip install -e ".[docs]"
 
 ```python
 import torch
-from balloonlib.balloonpinnlib import Multihead, loss, train
+import torch.nn as nn
+from balloonlib.model import Multihead
+from balloonlib.training import loss, train
 
-# Build the PINN model
+# Build the PINN model (time-only input; see the docs for every option)
 model = Multihead(
-    n_hidden=64,
-    n_layers=4,
-    impulse=True,
+    random_weightsMatrix=True,
+    act=nn.Softmax(dim=1),
     dtype=torch.float32,
 )
+model.init_nn_params()
 
-# Train
-optimizer = torch.optim.Adam(model.parameters(), lr=1e-3)
+# Train (balloon_params and data_params as in examples/QuickStart.ipynb)
+optimizer = torch.optim.Adam(model.parameters(), lr=4e-3)
 loss_trace = train(
     model=model,
     optimizer=optimizer,
@@ -69,7 +71,7 @@ loss_trace = train(
     num_iter=5000,
     Balloon_params=balloon_params,
     data_params=data_params,
-    domain=(0, 30),
+    loss_weights={"ode": [0.6], "bold": [0.4], "ic": [1.0], "other": [1.0]},
 )
 ```
 
