@@ -33,7 +33,7 @@ from fMRI BOLD signals while respecting physiological dynamics.
 
 ```bash
 # Clone the repository
-git clone https://github.com/errehache/BalloonLib.git
+git clone https://github.com/RodrigoHache/BalloonLib.git
 cd BalloonLib
 
 # Install in development mode
@@ -108,7 +108,7 @@ If you use BalloonLib in your research, please cite:
   author  = {Avaria, Rodrigo H.},
   title   = {BalloonLib: HRF Reconstruction via Physics-Informed Neural Networks},
   year    = {2024},
-  url     = {https://github.com/errehache/BalloonLib},
+  url     = {https://github.com/RodrigoHache/BalloonLib},
 }
 ```
 
