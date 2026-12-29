@@ -13,7 +13,7 @@ Install from source
 
 .. code-block:: bash
 
-   git clone https://github.com/errehache/BalloonLib.git
+   git clone https://github.com/RodrigoHache/BalloonLib.git
    cd BalloonLib
    pip install -e .
 

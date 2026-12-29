@@ -48,5 +48,5 @@ hemodynamic response functions using the Balloon model. It embeds the Balloon ha
 
 ---
 
-[Unreleased]: https://github.com/errehache/BalloonLib/compare/v0.1.0...HEAD
-[0.1.0]: https://github.com/errehache/BalloonLib/releases/tag/v0.1.0
+[Unreleased]: https://github.com/RodrigoHache/BalloonLib/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/RodrigoHache/BalloonLib/releases/tag/v0.1.0

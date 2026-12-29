@@ -147,8 +147,7 @@ Two dictionaries are passed to :func:`~balloonlib.training.train`:
        'ode':    [p    ],   # ODE residual
        'bold':   [1 - p],   # data fit
        'ic':     [1.   ],   # Dirichlet IC  (f=m=v=q=1 at t=0)
-       'border': [1.   ],   # Cauchy IC     (derivatives=0 at t=0)
-       'other':  [0.   ],   # physics violation penalty (off by default)
+       'other':  [1.   ],   # physics violation penalty (Eq. 9 consistency and v >= 1)
    }
 
    data_dict = {
@@ -188,7 +187,7 @@ state variables (*f*, *m*, *v*, *q*) from a normalised time input.
        multi_scale_fourier  = False,
        random_weightsMatrix = True,    # use FactorizedLinear (RWF) layers
        impulse              = False,   # time-only input
-       act                  = nn.SiLU(),
+       act                  = nn.Softmax(dim=1),
        nv_fn                = (nn.Softplus(), nn.Softplus()),
        core_fn              = (nn.Softplus(), nn.Softplus()),
        dtype                = torch.float32,
@@ -218,7 +217,6 @@ Adam steps with StepLR decay.
        num_iter       = num_iter,
        Balloon_params = Balloon_dict,
        data_params    = data_dict,
-       domain         = domain,
        random         = False,
        every          = num_iter // 3,
        loss_weights   = w_raw,
@@ -249,7 +247,6 @@ Adam steps with StepLR decay.
        model               = model,
        t_normalised        = t_nn,
        domain              = domain,
-       stimulus            = stimulus,
        title               = 'Noise-free simulation — PINN fit',
        numerical_solutions = {'f': f_t, 'm': m_t, 'v': v_t, 'q': q_t, 'bold': num_balloon_hrf},
        data_params         = {

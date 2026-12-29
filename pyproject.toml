@@ -51,9 +51,9 @@ notebook = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/errehache/BalloonLib"
+Homepage = "https://github.com/RodrigoHache/BalloonLib"
 Documentation = "https://balloonlib.readthedocs.io"
-Issues = "https://github.com/errehache/BalloonLib/issues"
+Issues = "https://github.com/RodrigoHache/BalloonLib/issues"
 
 [tool.setuptools.packages.find]
 include = ["balloonlib*"]
