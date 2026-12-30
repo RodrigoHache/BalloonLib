@@ -9,7 +9,7 @@ import torch
 from matplotlib.gridspec import GridSpec
 from matplotlib.ticker import MultipleLocator
 
-from balloonlib.utils import scale_domains, tensor2np, timeBall, tofit, drive_moments
+from balloonlib.utils import scale_domains, tensor2np, timeBall, tofit
 from balloonlib.data import segmentData, experimental_stims
 
 # ---------------------------------------------------------------------------
@@ -385,7 +385,7 @@ def plot_trace(loss_trace: dict, title: str, step_size: int = 0):
     Parameters
     ----------
     loss_trace : dict
-        Dictionary with keys ``'total'``, ``'ode'``, ``'ic'``,``'bold'``, and ``'other'``.  
+        Dictionary with keys ``'total'``, ``'ode'``, ``'ic'``,``'bold'``, and ``'other'``.
         Each value is a list of scalar loss values recorded per iteration.
     title : str
         Figure super-title.
@@ -518,7 +518,7 @@ def plot_balloon_fitting(
 
     if first_non_zero_index is None:
         first_non_zero_index = 0
-    
+
     _was_training = model.training
     _cache = {k: getattr(model, k) for k in ("f", "m", "v", "q", "_x") if hasattr(model, k)}
     model.eval()
@@ -527,14 +527,12 @@ def plot_balloon_fitting(
         r_pred = tensor2np(torch.cat([model.f, model.m], dim=1))
         vq_pred = tensor2np(torch.cat([model.v, model.q], dim=1))
         hrf_predict = model.predictor()
-        hrf_predict_linear = model.predictor(linear=True)
         hrf_pred_np = tensor2np(hrf_predict)
-        hrf_pred_linear_np = tensor2np(hrf_predict_linear)
-    
+
     for _k, _val in _cache.items():
         setattr(model, _k, _val)
     model.train(_was_training)
-    
+
     if show_bold_signal:
         fig = plt.figure(figsize=(14, 6), layout="constrained")
         gs = GridSpec(3, 4, figure=fig)
@@ -591,14 +589,9 @@ def plot_balloon_fitting(
     ax0.legend(fontsize=10)
     ax0.set_xlabel("PI time")
     ax0.set_title("f_in and m")
-    new_tlims = t_normalised[0].item() + (np.array(ax0.get_xlim()) - t_plot[0]) / plot_scale
-    new_tticks = np.round(t_normalised[0].item() + (ax0.get_xticks() - t_plot[0]) / plot_scale, 2)[
-        1:-1
-    ]
     # ax0t.set_xlabel("NN time")
     # ax0t.set_xlim(new_tlims)
     # ax0t.set_xticks(new_tticks)
-    
 
     # Subplot 1: v and q
     ax1.plot(t_plot, vq_pred[:, 0], lw=1.5, alpha=0.7, label="PINN v")
@@ -676,18 +669,18 @@ def plot_balloon_fitting(
                 "'TR', and 'stim_length [seg]' keys"
             )
 
-        A_drv  = data_params.get("drive_area", 1)
+        A_drv = data_params.get("drive_area", 1)
         tc_drv = data_params.get("drive_centroid", 0.995)
 
         if "stimulus" in data_params and "stimulus_time" in data_params:
             stimulus_single = data_params["stimulus"]
-            stimulus_time = data_params["stimulus_time"]- tc_drv
+            stimulus_time = data_params["stimulus_time"] - tc_drv
         else:
             time_bf_stim = data_params.get("TR", TR)
             time_max = torch.ceil(torch.tensor([domain[1]])).to(dtype=torch.int32)
             stimulus_single, stimulus_time = experimental_stims(
                 time_max.item() / TR,
-                Sti_Onsets=np.asarray([time_bf_stim- tc_drv], dtype=float),
+                Sti_Onsets=np.asarray([time_bf_stim - tc_drv], dtype=float),
                 TR=TR,
                 block_len=stim_length,
                 stmxblck=data_params.get("stim_x_block", 1),
@@ -696,8 +689,8 @@ def plot_balloon_fitting(
         single_trial_bold, trial_time = tofit(
             stimulus_single, hrf_predict, stimulus_time[-1].item() + 0.01
         )
-        single_trial_bold = 100*(0.01/A_drv)*single_trial_bold
-        
+        single_trial_bold = 100 * (0.01 / A_drv) * single_trial_bold
+
         m = min(len(trial_time), len(single_trial_bold))
         trial_time, single_trial_bold = trial_time[:m], single_trial_bold[:m]
         trial_time_np = tensor2np(trial_time)
@@ -711,7 +704,7 @@ def plot_balloon_fitting(
         else:
             Overall_stimuli, stimuli_time = experimental_stims(
                 Bold_Signal.shape[0] + (data_params.get("t0", 0) // TR),
-                Sti_Onsets=np.asarray(Sti_Onsets - tc_drv, dtype=float) ,
+                Sti_Onsets=np.asarray(Sti_Onsets - tc_drv, dtype=float),
                 TR=TR,
                 block_len=stim_length,
                 stmxblck=data_params.get("stim_x_block", 1),
@@ -722,8 +715,8 @@ def plot_balloon_fitting(
             hrf_predict,
             stimuli_time[-1].item() + 0.01,
         )
-        Overall_bold_pinn = 100*(0.01/A_drv)*Overall_bold_pinn
-        Bold_data_time = data_params.get("Bold_data_time", np.arange(len(Bold_Signal)*TR))
+        Overall_bold_pinn = 100 * (0.01 / A_drv) * Overall_bold_pinn
+        Bold_data_time = data_params.get("Bold_data_time", np.arange(len(Bold_Signal) * TR))
         if Bold_data_time is not None:
             samples_index, _ = timeBall(Bold_data_time, Bold_pinn_time)
             Bold_arr = (
@@ -754,8 +747,7 @@ def plot_balloon_fitting(
             label="Stimulus",
         )
         ax3.plot(
-            trial_time_np, offset + tensor2np(single_trial_bold),
-            alpha=0.7, label="Estimated BOLD"
+            trial_time_np, offset + tensor2np(single_trial_bold), alpha=0.7, label="Estimated BOLD"
         )
         ax3.axvline(x=trial_time_np[torch.argmax(stimulus_single).item()], color="r", ls="--")
         ax3.xaxis.set_minor_locator(MultipleLocator(2.5))
@@ -768,7 +760,10 @@ def plot_balloon_fitting(
             Bold_arr = (
                 Bold_Signal if isinstance(Bold_Signal, np.ndarray) else tensor2np(Bold_Signal)
             )
-            Bold_time = (Bold_data_time if isinstance(Bold_data_time, np.ndarray) else tensor2np(Bold_data_time)
+            Bold_time = (
+                Bold_data_time
+                if isinstance(Bold_data_time, np.ndarray)
+                else tensor2np(Bold_data_time)
             )
             ax4.scatter(Bold_time, Bold_arr, label="data")
         ax4.plot(

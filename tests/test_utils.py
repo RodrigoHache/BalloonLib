@@ -128,15 +128,15 @@ class TestTimeBall:
         t1 = torch.tensor([[10.0]])  # far from t2
         t2 = torch.tensor([0.0, 0.5, 1.0])
         idx, valid = timeBall(t1, t2, delta=0.01)
-        assert not bool(valid)       # unmatched -> flagged, not zero-filled
-        assert int(idx) == 2         # the nearest neighbour is still reported
+        assert not bool(valid)  # unmatched -> flagged, not zero-filled
+        assert int(idx) == 2  # the nearest neighbour is still reported
 
     def test_mixed_match_keeps_order(self):
-        t1 = torch.tensor([0.0, 0.5, 5.0])            # last time is out of range
+        t1 = torch.tensor([0.0, 0.5, 5.0])  # last time is out of range
         t2 = torch.tensor([0.0, 0.25, 0.5, 0.75, 1.0])
         idx, valid = timeBall(t1, t2, delta=0.01)
         assert valid.tolist() == [True, True, False]
-        assert idx[valid].tolist() == [0, 2]          # matched indices, in input order
+        assert idx[valid].tolist() == [0, 2]  # matched indices, in input order
 
 
 # ---------------------------------------------------------------------------

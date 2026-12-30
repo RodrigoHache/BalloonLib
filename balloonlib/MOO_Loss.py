@@ -17,6 +17,7 @@ The legacy stateless helpers ``loss_reweight_paranoid`` and
 ``compute_per_loss_gradients`` (formerly in training.py) live here as well and
 are re-exported by ``training`` for backward compatibility.
 """
+
 from __future__ import annotations
 
 from collections import deque
@@ -28,9 +29,15 @@ import torch
 from balloonlib import config
 
 __all__ = [
-    "SoftAdapt", "ReLoBRaLo", "InverseGradNorm", "LRAnnealing",
-    "softadapt_weights", "backward_fd_coefficients", "per_loss_flat_gradients",
-    "loss_reweight_paranoid", "compute_per_loss_gradients",
+    "SoftAdapt",
+    "ReLoBRaLo",
+    "InverseGradNorm",
+    "LRAnnealing",
+    "softadapt_weights",
+    "backward_fd_coefficients",
+    "per_loss_flat_gradients",
+    "loss_reweight_paranoid",
+    "compute_per_loss_gradients",
 ]
 
 
@@ -288,11 +295,13 @@ _COMMON_ARGS_DOC = """
 
 
 class _Balancer:
-    """Shared bookkeeping: key selection, schedule, optional prior, history.
-""" + _COMMON_ARGS_DOC
+    (
+        """Shared bookkeeping: key selection, schedule, optional prior, history.
+"""
+        + _COMMON_ARGS_DOC
+    )
 
-    def __init__(self, keys=None, every: int = 1, warmup: int = 0,
-                 prior: dict | None = None):
+    def __init__(self, keys=None, every: int = 1, warmup: int = 0, prior: dict | None = None):
         if every < 1:
             raise ValueError("every must be >= 1")
         self.keys = list(keys) if keys is not None else None
@@ -318,12 +327,19 @@ class _Balancer:
         if loss_weights is not None:
             for k, v in w.items():
                 loss_weights[k].append(float(v))
-        self.history.append({"iter": int(i), "weights": {k: float(v) for k, v in w.items()}, **diag})
+        self.history.append(
+            {"iter": int(i), "weights": {k: float(v) for k, v in w.items()}, **diag}
+        )
         return w
 
     def _base_state(self) -> dict:
-        return {"keys": self.keys, "every": self.every, "warmup": self.warmup,
-                "prior": self.prior, "history": list(self.history)}
+        return {
+            "keys": self.keys,
+            "every": self.every,
+            "warmup": self.warmup,
+            "prior": self.prior,
+            "history": list(self.history),
+        }
 
     @staticmethod
     def _value(v) -> float:
@@ -339,6 +355,7 @@ def _stable_softmax(x: np.ndarray, eps: float = 0.0) -> np.ndarray:
 # 1. SoftAdapt  (Heydari, Thompson & Mehmood 2019, arXiv:1912.12355)
 # ---------------------------------------------------------------------------
 
+
 def backward_fd_coefficients(n: int, order: int | None = None) -> np.ndarray:
     """Backward finite-difference stencil for df/di at the newest of n points
     (oldest -> newest).  Default ``order = n - 1`` = SoftAdapt Algorithm 1, line 3
@@ -350,13 +367,19 @@ def backward_fd_coefficients(n: int, order: int | None = None) -> np.ndarray:
     m = order + 1
     x = np.arange(-(m - 1), 1, dtype=float)
     A = np.vander(x, m, increasing=True).T
-    rhs = np.zeros(m); rhs[1] = 1.0
+    rhs = np.zeros(m)
+    rhs[1] = 1.0
     return np.concatenate([np.zeros(n - m), np.linalg.solve(A, rhs)])
 
 
-def softadapt_weights(history: dict, beta: float = 0.1, variants=(),
-                      order: int | None = None, eps: float = 1e-8,
-                      return_diagnostics: bool = False):
+def softadapt_weights(
+    history: dict,
+    beta: float = 0.1,
+    variants=(),
+    order: int | None = None,
+    eps: float = 1e-8,
+    return_diagnostics: bool = False,
+):
     """SoftAdapt weights (sum ~1) from per-term histories of equal length n >= 2.
 
     Algorithm 1:  s = rate of change (line 3); f = mean of the last n (line 4);
@@ -383,8 +406,11 @@ def softadapt_weights(history: dict, beta: float = 0.1, variants=(),
         a = f * a / ((f * a).sum() + eps)
     w = dict(zip(keys, a.tolist()))
     if return_diagnostics:
-        return w, {"s": dict(zip(keys, s.tolist())), "ns": dict(zip(keys, ns.tolist())),
-                   "f": dict(zip(keys, f.tolist()))}
+        return w, {
+            "s": dict(zip(keys, s.tolist())),
+            "ns": dict(zip(keys, ns.tolist())),
+            "f": dict(zip(keys, f.tolist())),
+        }
     return w
 
 
@@ -399,9 +425,19 @@ class SoftAdapt(_Balancer):
     reproduces all-ones weights; paper: 1.0).  prior : fixed factors applied after.
     """
 
-    def __init__(self, keys=None, n: int = 5, beta: float = 0.1, variants=("normalised",),
-                 order: int | None = None, every: int = 1, warmup: int = 0,
-                 sum_to: float | None = None, prior: dict | None = None, eps: float = 1e-8):
+    def __init__(
+        self,
+        keys=None,
+        n: int = 5,
+        beta: float = 0.1,
+        variants=("normalised",),
+        order: int | None = None,
+        every: int = 1,
+        warmup: int = 0,
+        sum_to: float | None = None,
+        prior: dict | None = None,
+        eps: float = 1e-8,
+    ):
         super().__init__(keys, every, warmup, prior)
         if n < 2:
             raise ValueError("n must be >= 2")
@@ -418,21 +454,34 @@ class SoftAdapt(_Balancer):
             self._hist.setdefault(k, deque(maxlen=self.n)).append(self._value(loss_dict[k]))
         if not self._due(i) or any(len(self._hist[k]) < self.n for k in keys):
             return None
-        a, diag = softadapt_weights({k: list(self._hist[k]) for k in keys}, self.beta,
-                                    self.variants, self.order, self.eps, return_diagnostics=True)
+        a, diag = softadapt_weights(
+            {k: list(self._hist[k]) for k in keys},
+            self.beta,
+            self.variants,
+            self.order,
+            self.eps,
+            return_diagnostics=True,
+        )
         total = self.sum_to if self.sum_to is not None else float(len(keys))
         norm = sum(a.values())
         return self._commit({k: total * a[k] / norm for k in keys}, loss_weights, i, **diag)
 
     def state(self) -> dict:
-        return {"method": "SoftAdapt (Heydari et al. 2019)", "n": self.n, "beta": self.beta,
-                "variants": list(self.variants), "order": self.order, "sum_to": self.sum_to,
-                **self._base_state()}
+        return {
+            "method": "SoftAdapt (Heydari et al. 2019)",
+            "n": self.n,
+            "beta": self.beta,
+            "variants": list(self.variants),
+            "order": self.order,
+            "sum_to": self.sum_to,
+            **self._base_state(),
+        }
 
 
 # ---------------------------------------------------------------------------
 # 2. ReLoBRaLo  (Bischof & Kraus 2021, arXiv:2110.09813, eq. 11)
 # ---------------------------------------------------------------------------
+
 
 class ReLoBRaLo(_Balancer):
     """Relative Loss Balancing with Random Lookback (loss statistics only).
@@ -452,9 +501,18 @@ class ReLoBRaLo(_Balancer):
     is numerically stable.
     """
 
-    def __init__(self, keys=None, alpha: float = 0.999, temperature: float = 0.1,
-                 expected_rho: float = 0.999, every: int = 1, warmup: int = 0,
-                 prior: dict | None = None, seed: int | None = None, eps: float = 1e-12):
+    def __init__(
+        self,
+        keys=None,
+        alpha: float = 0.999,
+        temperature: float = 0.1,
+        expected_rho: float = 0.999,
+        every: int = 1,
+        warmup: int = 0,
+        prior: dict | None = None,
+        seed: int | None = None,
+        eps: float = 1e-12,
+    ):
         super().__init__(keys, every, warmup, prior)
         if not 0.0 <= alpha <= 1.0 or not 0.0 <= expected_rho <= 1.0 or temperature <= 0:
             raise ValueError("need 0<=alpha<=1, 0<=expected_rho<=1, temperature>0")
@@ -471,7 +529,7 @@ class ReLoBRaLo(_Balancer):
         self._calls += 1
         keys = self._keys(loss_dict)
         L = np.array([self._value(loss_dict[k]) for k in keys])
-        if self._L0 is None:                                    # first call: record L(0)
+        if self._L0 is None:  # first call: record L(0)
             self._L0, self._Lprev, self._lam = L.copy(), L.copy(), np.ones_like(L)
             return None
         if not self._due(i):
@@ -483,13 +541,19 @@ class ReLoBRaLo(_Balancer):
         return self._commit(dict(zip(keys, self._lam.tolist())), loss_weights, i, rho=rho)
 
     def state(self) -> dict:
-        return {"method": "ReLoBRaLo (Bischof & Kraus 2021)", "alpha": self.alpha,
-                "temperature": self.T, "expected_rho": self.expected_rho, **self._base_state()}
+        return {
+            "method": "ReLoBRaLo (Bischof & Kraus 2021)",
+            "alpha": self.alpha,
+            "temperature": self.T,
+            "expected_rho": self.expected_rho,
+            **self._base_state(),
+        }
 
 
 # ---------------------------------------------------------------------------
 # 3./4. Gradient-statistics balancers
 # ---------------------------------------------------------------------------
+
 
 def per_loss_flat_gradients(model, loss_dict, keys, params=None) -> dict:
     """Flattened gradient of each loss_dict[k] w.r.t. the trainable parameters,
@@ -499,8 +563,12 @@ def per_loss_flat_gradients(model, loss_dict, keys, params=None) -> dict:
     out = {}
     for k in keys:
         g = torch.autograd.grad(loss_dict[k], params, retain_graph=True, allow_unused=True)
-        out[k] = torch.cat([(gi if gi is not None else torch.zeros_like(p)).detach().reshape(-1)
-                            for gi, p in zip(g, params)])
+        out[k] = torch.cat(
+            [
+                (gi if gi is not None else torch.zeros_like(p)).detach().reshape(-1)
+                for gi, p in zip(g, params)
+            ]
+        )
     return out
 
 
@@ -522,13 +590,23 @@ class InverseGradNorm(_Balancer):
         (a generator) is safe.  eps : floor on the gradient norm.
     """
 
-    def __init__(self, keys=None, alpha: float = 1.0, every: int = 10, warmup: int = 0,
-                 prior: dict | None = None, params=None, eps: float = 1e-12):
+    def __init__(
+        self,
+        keys=None,
+        alpha: float = 1.0,
+        every: int = 10,
+        warmup: int = 0,
+        prior: dict | None = None,
+        params=None,
+        eps: float = 1e-12,
+    ):
         super().__init__(keys, every, warmup, prior)
         if not 0.0 < alpha <= 1.0:
             raise ValueError("alpha must be in (0, 1]")
         self.alpha, self.eps = alpha, eps
-        self.params = list(params) if params is not None else None   # a generator would be used up after one update
+        self.params = (
+            list(params) if params is not None else None
+        )  # a generator would be used up after one update
         self._w = None
 
     def __call__(self, loss_dict, loss_weights=None, i=None, model=None):
@@ -543,7 +621,11 @@ class InverseGradNorm(_Balancer):
         norms = {k: float(g[k].norm()) for k in keys}
         S = sum(norms.values())
         w_hat = {k: S / max(norms[k], self.eps) for k in keys}
-        self._w = w_hat if self._w is None else {k: (1 - self.alpha) * self._w[k] + self.alpha * w_hat[k] for k in keys}
+        self._w = (
+            w_hat
+            if self._w is None
+            else {k: (1 - self.alpha) * self._w[k] + self.alpha * w_hat[k] for k in keys}
+        )
         return self._commit(dict(self._w), loss_weights, i, grad_norms=norms)
 
     def state(self) -> dict:
@@ -580,9 +662,19 @@ class LRAnnealing(_Balancer):
     eps : floor on mean |grad L_k|.
     """
 
-    def __init__(self, ref: str = "ode", keys=None, stat: str = "max", alpha: float = 0.9,
-                 every: int = 10, warmup: int = 0, ref_weight: float = 1.0,
-                 prior: dict | None = None, params=None, eps: float = 1e-12):
+    def __init__(
+        self,
+        ref: str = "ode",
+        keys=None,
+        stat: str = "max",
+        alpha: float = 0.9,
+        every: int = 10,
+        warmup: int = 0,
+        ref_weight: float = 1.0,
+        prior: dict | None = None,
+        params=None,
+        eps: float = 1e-12,
+    ):
         super().__init__(keys, every, warmup, prior)
         if stat not in ("max", "mean"):
             raise ValueError("stat must be 'max' or 'mean'")
@@ -590,7 +682,9 @@ class LRAnnealing(_Balancer):
             raise ValueError("alpha must be in (0, 1]")
         self.ref, self.stat, self.alpha, self.ref_weight = ref, stat, alpha, float(ref_weight)
         self.eps = eps
-        self.params = list(params) if params is not None else None   # a generator would be used up after one update
+        self.params = (
+            list(params) if params is not None else None
+        )  # a generator would be used up after one update
         self._lam = None
 
     def __call__(self, loss_dict, loss_weights=None, i=None, model=None):
@@ -608,15 +702,20 @@ class LRAnnealing(_Balancer):
         num = float(gref.max() if self.stat == "max" else gref.mean())
         lam_hat = {k: num / max(float(g[k].abs().mean()), self.eps) for k in keys if k != self.ref}
         if self._lam is None:
-            self._lam = {k: 1.0 for k in lam_hat}     # Algorithm 1 starts from lam_i = 1
+            self._lam = {k: 1.0 for k in lam_hat}  # Algorithm 1 starts from lam_i = 1
         self._lam = {k: (1 - self.alpha) * self._lam[k] + self.alpha * lam_hat[k] for k in lam_hat}
         w = {self.ref: self.ref_weight, **{k: self.ref_weight * v for k, v in self._lam.items()}}
         return self._commit({k: w[k] for k in keys}, loss_weights, i, lam_hat=lam_hat)
 
     def state(self) -> dict:
-        return {"method": "learning-rate annealing (Wang et al. 2021)", "ref": self.ref,
-                "stat": self.stat, "alpha": self.alpha, "ref_weight": self.ref_weight,
-                **self._base_state()}
+        return {
+            "method": "learning-rate annealing (Wang et al. 2021)",
+            "ref": self.ref,
+            "stat": self.stat,
+            "alpha": self.alpha,
+            "ref_weight": self.ref_weight,
+            **self._base_state(),
+        }
 
 
 # Make help(SoftAdapt) etc. show the common arguments too.

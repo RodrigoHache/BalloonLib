@@ -1,4 +1,5 @@
 """Tests for balloonlib.ar1_whitening."""
+
 import math
 import numpy as np
 import torch
@@ -9,9 +10,10 @@ TR, N = 1.75, 165
 
 
 def _ar1(phi, n, rng):
-    e = np.empty(n); e[0] = rng.standard_normal()
+    e = np.empty(n)
+    e[0] = rng.standard_normal()
     for k in range(1, n):
-        e[k] = phi * e[k - 1] + math.sqrt(1 - phi ** 2) * rng.standard_normal()
+        e[k] = phi * e[k - 1] + math.sqrt(1 - phi**2) * rng.standard_normal()
     return torch.tensor(e)
 
 
@@ -22,12 +24,14 @@ def test_rho0_is_current_loss():
     L1 = AR1Whitening(TR).loss(pred, y, None, nn.MSELoss())
     off = -torch.mean(pred - y).detach()
     L0 = nn.MSELoss()(off + pred, y)
-    g1, = torch.autograd.grad(L1, pred); g0, = torch.autograd.grad(L0, pred)
+    (g1,) = torch.autograd.grad(L1, pred)
+    (g0,) = torch.autograd.grad(L0, pred)
     assert torch.allclose(L1, L0, atol=1e-12) and torch.allclose(g1, g0, atol=1e-12)
 
 
 def test_whitening_inverts_ar1_correlation():
-    w = AR1Whitening(TR); w.rho = 0.6
+    w = AR1Whitening(TR)
+    w.rho = 0.6
     W = torch.stack([w.whiten(c) for c in torch.eye(40, dtype=torch.float64)], 1)
     k = torch.arange(40, dtype=torch.float64)
     R = 0.6 ** (k[:, None] - k[None, :]).abs()

@@ -269,14 +269,14 @@ def _time_ball_kernel(t1, t2, delta):
 
     # Filter to only include matches within delta
     valid_mask = min_dist <= delta
-    
+
     # Unmatched entries keep their NEAREST index; the caller decides what to do
-    # with them via valid_mask.  
+    # with them via valid_mask.
     if bool(valid_mask.any()):
         chk = nearest_idx[valid_mask]
         assert bool((chk[1:] >= chk[:-1]).all()), "time_tensor1 must be sorted ascending"
 
-    return nearest_idx, valid_mask   
+    return nearest_idx, valid_mask
 
 
 def timeBall(time_tensor1, time_tensor2, delta=0.005):
@@ -349,6 +349,8 @@ def pytorch_convolve(signal, kernel, mode="full", flip=False):
     kernel = kernel[None, None, :] if not flip else kernel.flip(-1)[None, None, :]
 
     return F.conv1d(signal, kernel, padding=0).squeeze()
+
+
 # ---------------------------------------------------------------------------
 # Training-drive moments
 # ---------------------------------------------------------------------------
@@ -380,7 +382,7 @@ def drive_moments(I, dt=0.01):
         ``dt^2/12`` from sampling); sets the size of the second-order blur term.
     """
     I = torch.as_tensor(I).detach().reshape(-1)
-    if not I.is_floating_point():                    # ints / bools -> default float dtype
+    if not I.is_floating_point():  # ints / bools -> default float dtype
         I = I.to(torch.get_default_dtype())
     if bool((I < 0).any()):
         raise ValueError("drive_moments: I must be non-negative")
@@ -426,11 +428,10 @@ def tofit(stim, hrf, time_max, dt=0.01):
     return test, test_time
 
 
-
 # ---------------------------------------------------------------------------
 # Soft transition
 # ---------------------------------------------------------------------------
-class SigmoidClamp():
+class SigmoidClamp:
     """Differentiable soft clamp mapping unconstrained input to (from_val, to_val).
     Replaces ``torch.clamp``. Uses a scaled sigmoid to produce a smooth,
      strictly bounded output with well-defined gradients everywhere.

@@ -17,6 +17,7 @@ rewarded for bending the HRF to follow them.
 References: Cochrane & Orcutt 1949 (J Am Stat Assoc 44:32); Prais & Winsten 1954;
 Bullmore et al. 1996 (Magn Reson Med 35:261); Woolrich et al. 2001 (NeuroImage 14:1370).
 """
+
 from __future__ import annotations
 
 import math
@@ -35,8 +36,14 @@ class AR1Whitening:
     tau_max : longest noise correlation time allowed (s).
     """
 
-    def __init__(self, TR: float, warmup: int = 1000, every: int = 250,
-                 freeze_after: int | None = None, tau_max: float = 5.0):
+    def __init__(
+        self,
+        TR: float,
+        warmup: int = 1000,
+        every: int = 250,
+        freeze_after: int | None = None,
+        tau_max: float = 5.0,
+    ):
         self.TR, self.warmup, self.every, self.freeze_after = float(TR), warmup, every, freeze_after
         self.rho_max = math.exp(-TR / tau_max)
         self.rho = 0.0
@@ -46,12 +53,12 @@ class AR1Whitening:
     def whiten(self, r: torch.Tensor) -> torch.Tensor:
         if self.rho == 0.0:
             return r
-        return torch.cat([r[:1], (r[1:] - self.rho * r[:-1]) / math.sqrt(1.0 - self.rho ** 2)])
+        return torch.cat([r[:1], (r[1:] - self.rho * r[:-1]) / math.sqrt(1.0 - self.rho**2)])
 
     def loss(self, bold_pred, bold_data, t, meFn):
         r = bold_pred.reshape(-1) - bold_data.reshape(-1).to(bold_pred.dtype)
-        offset = r.mean().detach()                      # offset = mean(r)
-        r = r - offset                                  # mean-centred residual
+        offset = r.mean().detach()  # offset = mean(r)
+        r = r - offset  # mean-centred residual
         self._r = r.detach()
         u = self.whiten(r)
         return meFn(u, torch.zeros_like(u))
@@ -67,19 +74,31 @@ class AR1Whitening:
             return None
         r = self._r.double()
         n = r.numel()
-        r1 = float((r[1:] @ r[:-1]) / (r @ r))           # lag-1 autocorrelation
-        white = r1 <= 1.645 / math.sqrt(n)               # H0: white noise, one-sided 5 %
+        r1 = float((r[1:] @ r[:-1]) / (r @ r))  # lag-1 autocorrelation
+        white = r1 <= 1.645 / math.sqrt(n)  # H0: white noise, one-sided 5 %
         self.rho = 0.0 if white else min(r1, self.rho_max)
         u = self.whiten(r)
         ud = u - u.mean()
-        est = {"iter": int(i), "lag1": r1, "phi": self.rho, "phi_raw": r1, "white": bool(white),
-               "tau": (-self.TR / math.log(self.rho)) if self.rho > 0 else 0.0,
-               "sigma": float(u.std()), "lr": float("nan"),
-               "lag1_whitened": float((ud[1:] @ ud[:-1]) / (ud @ ud)),
-               "at_bound": r1 > self.rho_max}
+        est = {
+            "iter": int(i),
+            "lag1": r1,
+            "phi": self.rho,
+            "phi_raw": r1,
+            "white": bool(white),
+            "tau": (-self.TR / math.log(self.rho)) if self.rho > 0 else 0.0,
+            "sigma": float(u.std()),
+            "lr": float("nan"),
+            "lag1_whitened": float((ud[1:] @ ud[:-1]) / (ud @ ud)),
+            "at_bound": r1 > self.rho_max,
+        }
         self.history.append(est)
         return est
 
     def state(self) -> dict:
-        return {"method": "AR(1) lag-1 (Cochrane-Orcutt)", "phi": self.rho, "TR": self.TR,
-                "rho_max": self.rho_max, "history": list(self.history)}
+        return {
+            "method": "AR(1) lag-1 (Cochrane-Orcutt)",
+            "phi": self.rho,
+            "TR": self.TR,
+            "rho_max": self.rho_max,
+            "history": list(self.history),
+        }

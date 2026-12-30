@@ -25,10 +25,10 @@ from .config import set_device, set_dtype
 
 # Convenience top-level re-exports
 from .ar1_whitening import AR1Whitening
-from .MOO_Loss import SoftAdapt, ReLoBRaLo, InverseGradNorm, LRAnnealing 
-from .model import Multihead  
-from .plotting import plotSignals 
-from .training import loss, train 
+from .MOO_Loss import SoftAdapt, ReLoBRaLo, InverseGradNorm, LRAnnealing
+from .model import Multihead
+from .plotting import plotSignals
+from .training import loss, train
 
 # Package metadata
 __version__ = "0.1.0"

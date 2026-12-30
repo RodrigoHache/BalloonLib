@@ -124,7 +124,7 @@ def hrf_description(
     TTUi = np.argmin(hrf, axis=1)
     output["TTU[s]"] = time[TTUi]
     # Threshold below which values are treated as zero
-    zero = (output["HP"]-output["MU"])*0.025
+    zero = (output["HP"] - output["MU"]) * 0.025
     for j in range(n_signals):
         before_max = hrf[j, : TTPi[j]]
         after_max = hrf[j, TTPi[j] :]
