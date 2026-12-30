@@ -11,14 +11,14 @@ import numpy as np
 import torch
 import torch.nn as nn
 from tqdm import tqdm
-from typing import Dict, List
 
 from balloonlib import config
 from balloonlib.physics import dfdt, weighted_temporal_ode_loss
 from balloonlib.data import segmentData, experimental_stims
-from balloonlib.utils import np2tensor, timeBall, tofit, SigmoidClamp, drive_moments
+from balloonlib.utils import timeBall, tofit, SigmoidClamp, drive_moments
 from balloonlib.plotting import plot_balloon_fitting
-from balloonlib.MOO_Loss import loss_reweight_paranoid, compute_per_loss_gradients# noqa: F401  (moved; re-exported)
+from balloonlib.MOO_Loss import loss_reweight_paranoid, compute_per_loss_gradients  # noqa: F401  (moved; re-exported)
+
 
 # ---------------------------------------------------------------------------
 # Composite PINN loss
@@ -33,9 +33,9 @@ def loss(
     random=False,
     dtype=torch.float32,
     meFn=nn.MSELoss(),
-    causal_n_segments: int = 30,        
-    causal_epsilon: float = 0.1,        
-    causal_normalise: bool = False,     
+    causal_n_segments: int = 30,
+    causal_epsilon: float = 0.1,
+    causal_normalise: bool = False,
 ):
     """Compute the composite PINN loss (ODE + IC + BC + data).
 
@@ -68,19 +68,17 @@ def loss(
     # Evaluate model at sample points
     t = Balloon_params["t"].requires_grad_(True)
     if model.impulse:
-        inputs = torch.cat([t, Balloon_params["I"]], dim=1).view(
-            -1, 2
-        )
+        inputs = torch.cat([t, Balloon_params["I"]], dim=1).view(-1, 2)
     else:
         inputs = t
-    
+
     output, _ = model(inputs)
     hrf_pinn = model.predictor()
 
     # Compute time derivatives
-    dfindt, dmdt, dvdt, dqdt= [#, dpredt_num = [
+    dfindt, dmdt, dvdt, dqdt = [  # , dpredt_num = [
         Balloon_params["t_scale"] * dfdt(signal=i.squeeze(), arg=Balloon_params["t"])
-        for i in [model.f, model.m, model.v, model.q]#, hrf_pinn.squeeze()]
+        for i in [model.f, model.m, model.v, model.q]  # , hrf_pinn.squeeze()]
     ]
     d2findt2, d2mtdt2 = [
         Balloon_params["t_scale"] * dfdt(signal=d_dt, arg=Balloon_params["t"])
@@ -104,8 +102,8 @@ def loss(
                 stacklevel=2,
             )
     for _n, _t in zip(
-        ["dfindt", "dmdt", "dvdt", "dqdt", "d2findt2", "d2mtdt2"],#, "dpredt_num"],
-        [dfindt, dmdt, dvdt, dqdt, d2findt2, d2mtdt2]#, dpredt_num],
+        ["dfindt", "dmdt", "dvdt", "dqdt", "d2findt2", "d2mtdt2"],  # , "dpredt_num"],
+        [dfindt, dmdt, dvdt, dqdt, d2findt2, d2mtdt2],  # , dpredt_num],
     ):
         if not _t.requires_grad:
             warnings.warn(
@@ -113,7 +111,7 @@ def loss(
                 RuntimeWarning,
                 stacklevel=2,
             )
-    
+
     # ODE residual
     Impulse = Balloon_params["I"]
     lambdar_list = Balloon_params["lambdar_list"]
@@ -121,8 +119,8 @@ def loss(
     gamma_list = Balloon_params["gamma_list"]
     tau_m = Balloon_params["tau_m_list"]
     tau_MTT = Balloon_params["tau_MTT_list"]
-    
-    f_out = model.fout(model.v, tau_m=tau_m, dvdt=dvdt, t_scale = Balloon_params["t_scale"])
+
+    f_out = model.fout(model.v, tau_m=tau_m, dvdt=dvdt, t_scale=Balloon_params["t_scale"])
 
     residual = torch.cat(
         [
@@ -149,9 +147,12 @@ def loss(
         raise ValueError("residual is NaN! Terminating training.")
 
     ode_loss = weighted_temporal_ode_loss(
-        residual, meFn, n_segments=causal_n_segments,
-        epsilon=causal_epsilon, normalise_weights=causal_normalise
-        )        
+        residual,
+        meFn,
+        n_segments=causal_n_segments,
+        epsilon=causal_epsilon,
+        normalise_weights=causal_normalise,
+    )
     if "Bold_Signal" in data_params:
         Bold_data = data_params["Bold_Signal"]
         bold_pinn, Bold_pinn_time = tofit(
@@ -159,39 +160,43 @@ def loss(
             hrf_pinn,
             data_params["stimuli_t_max"],
         )
-        bold_pinn = 100*(0.01/data_params['drive_area'])*bold_pinn
-        
+        bold_pinn = 100 * (0.01 / data_params["drive_area"]) * bold_pinn
+
         idx = data_params.get("samples_index")
-        if idx is None:                                   # loss() called without train()
+        if idx is None:  # loss() called without train()
             idx, valid = timeBall(data_params["Bold_data_time"], Bold_pinn_time)
-            assert bool(valid.all()), f"{int((~valid).sum())} acquisition times fall outside the stimulus grid"
+            assert bool(valid.all()), (
+                f"{int((~valid).sum())} acquisition times fall outside the stimulus grid"
+            )
             data_params["samples_index"] = idx
 
         noise = data_params.get("noise_model")
-        if noise is None:                     # white-noise term (unchanged behaviour)
-            bold_res = torch.add(bold_pinn[idx], - Bold_data)
+        if noise is None:  # white-noise term (unchanged behaviour)
+            bold_res = torch.add(bold_pinn[idx], -Bold_data)
             assert bold_res.shape == Bold_data.shape, f"broadcast: {tuple(bold_res.shape)}"
             offset = -torch.mean(bold_res).detach()
-        
+
             bold_loss = meFn(torch.add(bold_res, offset), torch.zeros_like(bold_res))
-        else:                                 # AR(1)-whitened term (balloonlib.ar1_whitening)
-            bold_loss = noise.loss(bold_pinn[idx], Bold_data,
-                                   data_params["Bold_data_time"], meFn)
+        else:  # AR(1)-whitened term (balloonlib.ar1_whitening)
+            bold_loss = noise.loss(bold_pinn[idx], Bold_data, data_params["Bold_data_time"], meFn)
     else:
         bold_loss = ode_loss.new_zeros(())
 
     # Physics violation penalties
-    other_loss = meFn(tau_MTT*(model.v*dqdt-model.q*dvdt), model.m*model.v-model.q*model.f) + meFn(nn.functional.relu(1.0-model.v), torch.zeros_like(model.v))
-                
+    other_loss = meFn(
+        tau_MTT * (model.v * dqdt - model.q * dvdt), model.m * model.v - model.q * model.f
+    ) + meFn(nn.functional.relu(1.0 - model.v), torch.zeros_like(model.v))
 
     # Initial condition and boundary losses
     ic_active = Balloon_params.get("ic_active")
-    if ic_active is None:                                   # loss() called directly, not via train()
+    if ic_active is None:  # loss() called directly, not via train()
         ic_active = bool(Balloon_params["time_border_I"] == 0)
-    
+
     if ic_active:
         # tmp_cauchy = torch.cat([Balloon_params["W"]*(output-1), hrf_pinn, d2findt2, d2mtdt2, dfindt, dmdt, dvdt, dqdt], dim=1)#, dpredt_num], dim=1)
-        tmp_cauchy = torch.cat([output-1, hrf_pinn, d2findt2, d2mtdt2, dfindt, dmdt, dvdt, dqdt], dim=1)#, dpredt_num], dim=1)
+        tmp_cauchy = torch.cat(
+            [output - 1, hrf_pinn, d2findt2, d2mtdt2, dfindt, dmdt, dvdt, dqdt], dim=1
+        )  # , dpredt_num], dim=1)
         cauchy_ic = torch.index_select(tmp_cauchy, dim=0, index=Balloon_params["tmp_index"])
         ic_loss = meFn(cauchy_ic, torch.zeros_like(cauchy_ic))
     else:
@@ -201,14 +206,14 @@ def loss(
         "ode": ode_loss,
         "bold": bold_loss,
         "ic": ic_loss,
-        "other":  other_loss,
+        "other": other_loss,
     }
 
     loss_dict["total"] = (
         amp["ode"] * loss_weights["ode"][-1] * loss_dict["ode"]
         + amp["bold"] * loss_weights["bold"][-1] * loss_dict["bold"]
         + amp["ic"] * loss_weights["ic"][-1] * loss_dict["ic"]
-        + amp["other"]  * loss_weights["other"][-1]  * loss_dict["other"]
+        + amp["other"] * loss_weights["other"][-1] * loss_dict["other"]
     )
 
     return loss_dict
@@ -232,9 +237,9 @@ def train(
     scheduler=None,
     dtype=None,
     device=None,
-    causal_n_segments: int = 30,        
-    causal_epsilon: float = 0.1,        
-    causal_normalise: bool = False, 
+    causal_n_segments: int = 30,
+    causal_epsilon: float = 0.1,
+    causal_normalise: bool = False,
     balancer=None,
 ):
     """Train the Multihead Balloon-PINN model.
@@ -292,12 +297,17 @@ def train(
         "ic": 1e0,
         "other": 1e0,
     }
-    soft_amp = SigmoidClamp(from_val = 0, to_val=1)
+    soft_amp = SigmoidClamp(from_val=0, to_val=1)
     amp_0 = 1e1
     amp_i = 1e1
-    
+
     if loss_weights is None:
-        loss_weights = {"ode": [1.0], "bold": [1.0], "ic": [1.0], "other": [1.0]}   # no trailing comma
+        loss_weights = {
+            "ode": [1.0],
+            "bold": [1.0],
+            "ic": [1.0],
+            "other": [1.0],
+        }  # no trailing comma
 
     if balancer is not None:
         # The balancer owns the weighting: no amp rescaling, and never mutate
@@ -307,35 +317,39 @@ def train(
 
     loss_trace = {key: [] for key in loss_weights.keys()}
     total_trace = {"total": []}
-    trace_keys = list(loss_trace)            # keys of loss_weights, in its order
-    
+    trace_keys = list(loss_trace)  # keys of loss_weights, in its order
+
     if ("Bold_ode" in data_params) & ("Bold_Signal" in data_params):
         raise TypeError("Bold and Bold_segments cannot both be included during training")
 
     max_elements = Balloon_params["I"].size()[0]
     onset = int((Balloon_params["I"].flatten() > 0).nonzero()[0])
-    first_non_zero_index = 0 if onset==0 else onset - 1
-    
-    Balloon_params.update({
-        "I":            Balloon_params["I"].reshape(-1, 1),
-        "lambdar_list": torch.as_tensor(Balloon_params["lambdar_list"], dtype=dtype).reshape(1, -1),
-        "kappa_list":   torch.as_tensor(Balloon_params["kappa_list"],   dtype=dtype).reshape(1, -1),
-        "gamma_list":   torch.as_tensor(Balloon_params["gamma_list"],   dtype=dtype).reshape(1, -1),
-        "tau_m_list":   torch.as_tensor(Balloon_params["tau_m_list"],   dtype=dtype),
-        "tau_MTT_list": torch.as_tensor(Balloon_params["tau_MTT_list"], dtype=dtype),
-        })
+    first_non_zero_index = 0 if onset == 0 else onset - 1
+
+    Balloon_params.update(
+        {
+            "I": Balloon_params["I"].reshape(-1, 1),
+            "lambdar_list": torch.as_tensor(Balloon_params["lambdar_list"], dtype=dtype).reshape(
+                1, -1
+            ),
+            "kappa_list": torch.as_tensor(Balloon_params["kappa_list"], dtype=dtype).reshape(1, -1),
+            "gamma_list": torch.as_tensor(Balloon_params["gamma_list"], dtype=dtype).reshape(1, -1),
+            "tau_m_list": torch.as_tensor(Balloon_params["tau_m_list"], dtype=dtype),
+            "tau_MTT_list": torch.as_tensor(Balloon_params["tau_MTT_list"], dtype=dtype),
+        }
+    )
 
     A, t_c, _ = drive_moments(Balloon_params["I"])
     data_params["drive_area"], data_params["drive_centroid"] = A, t_c
-    
-    domain = (0, (max_elements-1)*0.01)
+
+    domain = (0, (max_elements - 1) * 0.01)
     pinn_time = (torch.arange(0, max_elements) / max_elements).requires_grad_(False).to(dtype)
     pinn_t_mean, pinn_t_std = pinn_time.mean(), pinn_time.std()
     pinn_time = ((pinn_time - pinn_t_mean) / pinn_t_std).view(-1, 1)
     t_min = pinn_time[0]
-    causal_epsilon_list = [1,5e-1,1e-1,5e-2,1e-2,1e-3]
+    causal_epsilon_list = [1, 5e-1, 1e-1, 5e-2, 1e-2, 1e-3]
     range_iter = np.arange(num_iter)
-    causal_epsilon_loop = [int(i//(num_iter//(len(causal_epsilon_list)))) for i in range_iter]
+    causal_epsilon_loop = [int(i // (num_iter // (len(causal_epsilon_list)))) for i in range_iter]
     gate = soft_amp(0.05 * (range_iter - 100))
     Balloon_params.update(
         {
@@ -351,7 +365,7 @@ def train(
         {
             "time_border_I": (Balloon_params["I"][Balloon_params["time_border_mask"]]).sum(),
             "tmp_index": torch.arange(max_elements)[Balloon_params["time_border_mask"]],
-            "W":int(Balloon_params["time_border_mask"].sum())**(0.5)
+            "W": int(Balloon_params["time_border_mask"].sum()) ** (0.5),
         }
     )
     Balloon_params["ic_active"] = bool(Balloon_params["time_border_I"] == 0)
@@ -362,7 +376,9 @@ def train(
         epsilon = (distr.sample([num_iter]) - distr.mean) / max_elements
 
     if "Bold_Signal" in data_params:
-        data_params["Bold_Signal"] = torch.as_tensor(data_params["Bold_Signal"], dtype=dtype).squeeze()
+        data_params["Bold_Signal"] = torch.as_tensor(
+            data_params["Bold_Signal"], dtype=dtype
+        ).squeeze()
         time_bf_stim = data_params["TR"]
         Bold_segments, time_corrected = segmentData(
             data_params["Bold_Signal"],
@@ -380,7 +396,7 @@ def train(
 
         stimulus, stimulus_time = experimental_stims(
             time_max.detach().item() / data_params["TR"],
-            Sti_Onsets=[time_bf_stim-t_c],
+            Sti_Onsets=[time_bf_stim - t_c],
             TR=data_params["TR"],
             block_len=data_params["stim_length [seg]"],
             stmxblck=data_params["stim_x_block"],
@@ -388,22 +404,27 @@ def train(
 
         stimuli, stimuli_time = experimental_stims(
             data_params["Bold_Signal"].shape[0] + (data_params["t0"] // data_params["TR"]),
-            Sti_Onsets=data_params["Sti_Onsets"]-t_c,
+            Sti_Onsets=data_params["Sti_Onsets"] - t_c,
             TR=data_params["TR"],
             block_len=data_params["stim_length [seg]"],
             stmxblck=data_params["stim_x_block"],
         )
-        onset = int((stimuli.flatten()> 0).nonzero()[0])
-        
+        onset = int((stimuli.flatten() > 0).nonzero()[0])
+
         Bold_pinn_time = torch.arange(0, stimuli_time[-1], 0.01)
-        Bold_data_time = data_params["t0"] + torch.arange(data_params["Bold_Signal"].shape[0]) * data_params["TR"]
-        
+        Bold_data_time = (
+            data_params["t0"]
+            + torch.arange(data_params["Bold_Signal"].shape[0]) * data_params["TR"]
+        )
+
         samples_index, valid = timeBall(Bold_data_time, Bold_pinn_time)
-        assert bool(valid.all()), f"{int((~valid).sum())} acquisition times fall outside the stimulus grid"
-        
+        assert bool(valid.all()), (
+            f"{int((~valid).sum())} acquisition times fall outside the stimulus grid"
+        )
+
         tmatch = Bold_pinn_time[samples_index]
         assert float((tmatch - Bold_data_time.squeeze()).abs().max()) <= 0.005 + 1e-9
-        
+
         data_params.update(
             {
                 "Bold_data_time": Bold_data_time,
@@ -412,12 +433,12 @@ def train(
                 "stimuli": stimuli,
                 "stimuli_time": stimuli_time,
                 "stimuli_Onset": onset,
-                "stimuli_t_max":stimuli_time[-1],
+                "stimuli_t_max": stimuli_time[-1],
                 "samples_index": samples_index.to(device),
             }
         )
     scaler = torch.amp.GradScaler(device.type, enabled=use_amp)
-        
+
     for i in tqdm(range_iter):
         model.train()
         optimizer.zero_grad(set_to_none=True)
@@ -434,7 +455,7 @@ def train(
                 random=random,
                 dtype=dtype,
                 meFn=data_params["errorFn"],
-                causal_n_segments=causal_n_segments, 
+                causal_n_segments=causal_n_segments,
                 causal_epsilon=causal_epsilon_loop[i],
                 causal_normalise=causal_normalise,
             )
@@ -442,16 +463,15 @@ def train(
         # Dynamic amplitude adjustment (activated after warm-up); skipped with a balancer
         if balancer is None:
             if i > 1:
-                t = -(i+2) if i < 10 else -11
+                t = -(i + 2) if i < 10 else -11
                 tmp = np.mean(loss_trace["bold"][t:-1]) / (
-                        np.mean(
-                            np.asarray(loss_trace["ode"][t:-1])
-                            + np.asarray(loss_trace["ic"][t:-1])
-                            )
-                        )
-            
-                amp_i = ((1-gate[i])*amp_0 + gate[i]*tmp).item()
-        
+                    np.mean(
+                        np.asarray(loss_trace["ode"][t:-1]) + np.asarray(loss_trace["ic"][t:-1])
+                    )
+                )
+
+                amp_i = ((1 - gate[i]) * amp_0 + gate[i] * tmp).item()
+
             for k in loss_weights.keys():
                 if k != "bold" and loss_weights["bold"][0] > 0.0:
                     amp[k] = np.round(amp_i, 1) if np.round(amp_i, 1) > 1 else 1.0
@@ -470,10 +490,12 @@ def train(
         if noise is not None:
             est = noise.update(i)
             if est is not None and every != 0:
-                print(f"[AR(1)] iter {i}: lag-1 {est['phi_raw']:.3f} -> rho {est['phi']:.3f}"
-                      f" ({'white' if est['white'] else 'whitened'}), sigma {est['sigma']:.3g},"
-                      f" lag-1 after whitening {est['lag1_whitened']:+.3f}"
-                      + ("  AT BOUND: misfit read as noise?" if est["at_bound"] else ""))
+                print(
+                    f"[AR(1)] iter {i}: lag-1 {est['phi_raw']:.3f} -> rho {est['phi']:.3f}"
+                    f" ({'white' if est['white'] else 'whitened'}), sigma {est['sigma']:.3g},"
+                    f" lag-1 after whitening {est['lag1_whitened']:+.3f}"
+                    + ("  AT BOUND: misfit read as noise?" if est["at_bound"] else "")
+                )
         scaler.unscale_(optimizer)
         torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
         scale_before_step = scaler.get_scale()
@@ -483,10 +505,12 @@ def train(
         if scheduler is not None and scaler.get_scale() >= scale_before_step:
             scheduler.step()
 
-        missing = [k for k in trace_keys if k not in loss_dict]     # name check, keys only, any order
+        missing = [k for k in trace_keys if k not in loss_dict]  # name check, keys only, any order
         if missing:
             raise ValueError(f"Loss name mismatch: {missing} not in {list(loss_dict)}")
-        vals = torch.stack([loss_dict[k].detach() for k in trace_keys + ["total"]]).tolist()   # one GPU→CPU wait
+        vals = torch.stack(
+            [loss_dict[k].detach() for k in trace_keys + ["total"]]
+        ).tolist()  # one GPU→CPU wait
         for k, v in zip(trace_keys, vals):
             loss_trace[k].append(v)
         total_trace["total"].append(vals[-1])
@@ -514,7 +538,7 @@ def train(
             plot_balloon_fitting(
                 model=model,
                 t_normalised=pinn_time.requires_grad_(False),
-                domain= domain,
+                domain=domain,
                 title="Training Progress",
                 data_params=data_params if "Bold_Signal" in data_params else None,
                 first_non_zero_index=first_non_zero_index,
@@ -525,9 +549,9 @@ def train(
 
     loss_trace.update(total_trace)
     if balancer is not None and data_params is not None:
-        data_params["balancer_state"] = balancer.state()                 # picklable summary
+        data_params["balancer_state"] = balancer.state()  # picklable summary
     if data_params is not None and data_params.get("noise_model") is not None:
-        data_params["noise_state"] = data_params["noise_model"].state()   # picklable summary
+        data_params["noise_state"] = data_params["noise_model"].state()  # picklable summary
 
     # Guarantee self.f/m/v/q reflect a full-precision forward pass over the
     # complete, ordered time domain on exit — independent of `every` and of
@@ -535,9 +559,8 @@ def train(
     model.eval()
     t_exit = pinn_time.detach().clone().requires_grad_(True)
     inputs = (
-        torch.cat([t_exit, Balloon_params["I"].view(-1, 1)], dim=1)
-        if model.impulse else t_exit
+        torch.cat([t_exit, Balloon_params["I"].view(-1, 1)], dim=1) if model.impulse else t_exit
     )
-    model(inputs)   # gradients ON: cached f/m/v/q stay differentiable w.r.t. model._x
+    model(inputs)  # gradients ON: cached f/m/v/q stay differentiable w.r.t. model._x
     model.train()
     return loss_trace

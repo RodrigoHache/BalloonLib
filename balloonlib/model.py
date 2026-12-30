@@ -176,7 +176,7 @@ class Multihead(nn.Module):
                 "linear1": nn.Linear(first_layer_input, 128, bias=False, dtype=dtype),
                 "linear3": nn.Linear(128, 256, bias=False, dtype=dtype),
                 "linear5": nn.Linear(256, 512, bias=False, dtype=dtype),
-            }      
+            }
         else:
             self.linear = {
                 "linear1": FactorizedLinear(first_layer_input, 128, bias=False, dtype=dtype),
@@ -185,13 +185,13 @@ class Multihead(nn.Module):
             }
 
         self.nv_final_layers = nn.ModuleList(
-                # [FactorizedLinear(256, 1, bias=True, dtype=dtype) for _ in range(2)]
-                [nn.Linear(256, 1, bias=True, dtype=dtype) for _ in range(2)]
-            )
+            # [FactorizedLinear(256, 1, bias=True, dtype=dtype) for _ in range(2)]
+            [nn.Linear(256, 1, bias=True, dtype=dtype) for _ in range(2)]
+        )
         self.Core = nn.ModuleList(
-                # [FactorizedLinear(257 + i, 1, bias=True, dtype=dtype) for i in range(2)]
-                [nn.Linear(256 + (1 + i), 1, bias=True, dtype=dtype) for i in range(2)]
-            )
+            # [FactorizedLinear(257 + i, 1, bias=True, dtype=dtype) for i in range(2)]
+            [nn.Linear(256 + (1 + i), 1, bias=True, dtype=dtype) for i in range(2)]
+        )
 
         self.Sequential = nn.Sequential(
             *[
@@ -261,7 +261,7 @@ class Multihead(nn.Module):
             return torch.cat([f_low, f_mid, f_high], dim=-1)
         else:
             return self.fourier_mapping(x)
-    
+
     def forward(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         """Forward pass through the multi-head network.
 
@@ -280,13 +280,13 @@ class Multihead(nn.Module):
         """
         self._x = x
         x_encoded = self.encode_input(self._x)
-        
+
         if self.mode == "detach":
             with torch.no_grad():
                 out = self.Sequential(x_encoded)
         else:
             out = self.Sequential(x_encoded)
-            
+
         out_half = out.shape[1] // 2
         outi = [out[:, :out_half], out[:, out_half:]]
 
@@ -317,11 +317,11 @@ class Multihead(nn.Module):
 
         output = torch.cat((self.f, self.m, self.v, self.q), axis=1)
         return output, out
-    
+
     def time_derivative(self, signal, t=None):
         g = dfdt(signal=signal, arg=self._x if t is None else t)
-        return g[:, :1]          # column 0 = d/dt; with impulse=True column 1 (d/dI) is discarded
-    
+        return g[:, :1]  # column 0 = d/dt; with impulse=True column 1 (d/dI) is discarded
+
     # @torch.compile
     def fout(
         self,
@@ -330,9 +330,9 @@ class Multihead(nn.Module):
         tau_m: float = 20,
         dvdt: torch.Tensor = None,
         *,
-        viscoelastic : bool = True,
-        t_scale = None,
-        ) -> torch.Tensor:
+        viscoelastic: bool = True,
+        t_scale=None,
+    ) -> torch.Tensor:
         """Compute the balloon outflow function.
 
         Parameters
@@ -360,8 +360,10 @@ class Multihead(nn.Module):
             dvdt = torch.zeros_like(v)
         elif dvdt is None:
             if t_scale is None:
-                raise ValueError("fout(viscoelastic=True) needs dv/dt in physical time: pass dvdt=..., "
-                             "or t_scale=Balloon_params['t_scale'] to differentiate the network here.")
+                raise ValueError(
+                    "fout(viscoelastic=True) needs dv/dt in physical time: pass dvdt=..., "
+                    "or t_scale=Balloon_params['t_scale'] to differentiate the network here."
+                )
             dvdt = t_scale * self.time_derivative(v).reshape(-1)
         else:
             dvdt = dvdt.reshape(-1)
@@ -468,9 +470,9 @@ class Multihead(nn.Module):
             q = self.q.squeeze() if self.q.ndim >= 2 else self.q
 
         if dv is None:
-            dv = self.time_derivative(signal=v,t=t)
+            dv = self.time_derivative(signal=v, t=t)
         if dq is None:
-            dq = self.time_derivative(signal=q,t=t)
+            dq = self.time_derivative(signal=q, t=t)
 
         shape = dv.size()
         dv = dv.squeeze() if dv.ndim >= 2 else dv
@@ -560,17 +562,17 @@ class Multihead(nn.Module):
             f = self.f.squeeze() if self.f.ndim >= 2 else self.f
         if m is None:
             m = self.m.squeeze() if self.m.ndim >= 2 else self.m
-        
+
         alpha = p["alpha"] if p["alpha"] is not None else 0.4
-        
+
         if df is None:
-            df = self.time_derivative(signal=f,t=t)            
+            df = self.time_derivative(signal=f, t=t)
         if dm is None:
-            dm = self.time_derivative(signal=m,t=t)
-        
+            dm = self.time_derivative(signal=m, t=t)
+
         df = df.squeeze() if df.ndim >= 2 else df
         dm = dm.squeeze() if dm.ndim >= 2 else dm
-        
+
         # Analytical derivative: dh/dt = -A * [(α-β)*f^(α-β-1)*m^β*df + β*f^(α-β)*m^(β-1)*dm]
         dhdt = -p["A"] * (
             (alpha - p["beta"]) * df * f ** (alpha - p["beta"] - 1) * m ** p["beta"]

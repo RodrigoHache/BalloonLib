@@ -28,11 +28,7 @@ import torch.nn as nn
 from balloonlib import balloonpinnlib as bpl
 
 layer = nn.Linear(10, 5)
-S, V = bpl.init_factorized_weights(
-    layer,
-    init_method=nn.init.xavier_normal_,
-    s_init_value=1.0
-)
+S, V = bpl.init_factorized_weights(layer, init_method=nn.init.xavier_normal_, s_init_value=1.0)
 
 # Now:
 # - layer.S is a learnable parameter (shape: [5])
@@ -58,16 +54,10 @@ Apply factorized initialization to all `nn.Linear` layers in a module.
 
 **Example:**
 ```python
-model = nn.Sequential(
-    nn.Linear(10, 20),
-    nn.ReLU(),
-    nn.Linear(20, 5)
-)
+model = nn.Sequential(nn.Linear(10, 20), nn.ReLU(), nn.Linear(20, 5))
 
 initialized = bpl.init_factorized_network(
-    model,
-    init_method=nn.init.kaiming_normal_,
-    s_init_value=1.0
+    model, init_method=nn.init.kaiming_normal_, s_init_value=1.0
 )
 
 # All Linear layers now use factorized weights
@@ -135,7 +125,7 @@ def init_nn_params(self):
         self,
         init_method=nn.init.xavier_normal_,
         s_init_value=1.0,
-        exclude_layers=['some_layer_name']  # Optional
+        exclude_layers=["some_layer_name"],  # Optional
     )
 ```
 
@@ -182,7 +172,7 @@ optimizer = torch.optim.Adam(model.parameters(), lr=0.001)
 **Monitoring S Values:**
 ```python
 for name, param in model.named_parameters():
-    if 'S' in name:
+    if "S" in name:
         print(f"{name}: {param.data}")
 ```
 

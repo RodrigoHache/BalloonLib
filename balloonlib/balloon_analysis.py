@@ -26,9 +26,11 @@ Stages
 The descriptor maths lives in ``balloonlib``; this module is orchestration
 only, so the library stays the single source of truth.
 """
+
 from __future__ import annotations
 
 import pickle
+import warnings
 from dataclasses import dataclass, field
 from typing import Any
 from collections.abc import Sequence
@@ -63,7 +65,14 @@ mpl.rcParams.update(_RC)
 
 # Canonical descriptor column order (matches balloonlib.metrics.hrf_description).
 DESCRIPTORS: tuple[str, ...] = (
-    "HP", "TTP[s]", "FWHM[s]", "TO[s]", "AUC", "MU", "TTU[s]", "TT0[s]",
+    "HP",
+    "TTP[s]",
+    "FWHM[s]",
+    "TO[s]",
+    "AUC",
+    "MU",
+    "TTU[s]",
+    "TT0[s]",
 )
 STATE_KEYS: tuple[str, ...] = ("f", "m", "v", "q", "hrf")
 
@@ -95,6 +104,7 @@ IEEE_MAX_DEPTH_IN: float = 8.5
 def _get_hrf_description():
     """Return balloonlib's descriptor function (single source of truth)."""
     from balloonlib.metrics import hrf_description
+
     return hrf_description
 
 
@@ -110,6 +120,7 @@ def _get_bpl():
         from balloonlib import balloonpinnlib as bpl
     except ImportError:
         import importlib
+
         bpl = importlib.import_module("balloonpinnlib")
     return bpl
 
@@ -153,7 +164,7 @@ def load_loop(source: str | dict) -> dict[str, np.ndarray]:
         else:
             arr = np.asarray(values)
         if key in STATE_KEYS:
-            out[key] = np.squeeze(arr)               # (n_runs, T)
+            out[key] = np.squeeze(arr)  # (n_runs, T)
         else:
             out[key] = np.asarray(arr, dtype=float).ravel()
     return out
@@ -162,8 +173,9 @@ def load_loop(source: str | dict) -> dict[str, np.ndarray]:
 # --------------------------------------------------------------------------- #
 # Stage 2 — descriptors
 # --------------------------------------------------------------------------- #
-def describe_hrfs(hrf: np.ndarray, max_time: float = 30.0,
-                  integration_rule: str = "rectangle") -> pd.DataFrame:
+def describe_hrfs(
+    hrf: np.ndarray, max_time: float = 30.0, integration_rule: str = "rectangle"
+) -> pd.DataFrame:
     """HRF shape descriptors as a DataFrame (one row per run).
 
     ``hrf`` has shape ``(n_runs, T)``. Delegates to
@@ -171,8 +183,7 @@ def describe_hrfs(hrf: np.ndarray, max_time: float = 30.0,
     drift from the library.
     """
     hrf_description = _get_hrf_description()
-    desc = hrf_description(np.asarray(hrf), max_time=max_time,
-                           integration_rule=integration_rule)
+    desc = hrf_description(np.asarray(hrf), max_time=max_time, integration_rule=integration_rule)
     return pd.DataFrame(desc)[list(DESCRIPTORS)]
 
 
@@ -181,9 +192,9 @@ def describe_hrfs(hrf: np.ndarray, max_time: float = 30.0,
 # --------------------------------------------------------------------------- #
 @dataclass
 class FilterResult:
-    states: dict[str, np.ndarray]        # filtered state arrays (n_kept, T)
-    descriptors: pd.DataFrame            # filtered descriptor table (n_kept rows)
-    dropped_idx: np.ndarray              # indices removed
+    states: dict[str, np.ndarray]  # filtered state arrays (n_kept, T)
+    descriptors: pd.DataFrame  # filtered descriptor table (n_kept rows)
+    dropped_idx: np.ndarray  # indices removed
     n_in: int
     n_kept: int
 
@@ -192,10 +203,12 @@ class FilterResult:
         return self.n_in - self.n_kept
 
 
-def filter_implausible(loop: dict[str, np.ndarray],
-                       descriptors: pd.DataFrame | None = None,
-                       flag_column: str | None = None,
-                       max_time: float = 30.0) -> FilterResult:
+def filter_implausible(
+    loop: dict[str, np.ndarray],
+    descriptors: pd.DataFrame | None = None,
+    flag_column: str | None = None,
+    max_time: float = 30.0,
+) -> FilterResult:
     """Drop implausible runs (Shan-2014-style), keyed on NaN descriptors.
 
     A run is discarded when ``hrf_description`` could not resolve a plausible
@@ -214,7 +227,7 @@ def filter_implausible(loop: dict[str, np.ndarray],
 
     n_in = len(descriptors)
     if flag_column is None:
-        na_mask = descriptors.isna().any(axis=1).to_numpy()   # any descriptor NaN
+        na_mask = descriptors.isna().any(axis=1).to_numpy()  # any descriptor NaN
     else:
         na_mask = descriptors[flag_column].isna().to_numpy()
     dropped = np.where(na_mask)[0]
@@ -225,8 +238,13 @@ def filter_implausible(loop: dict[str, np.ndarray],
             states[key] = np.delete(np.asarray(loop[key]), dropped, axis=0)
 
     kept_desc = descriptors.drop(index=dropped).reset_index(drop=True)
-    return FilterResult(states=states, descriptors=kept_desc,
-                        dropped_idx=dropped, n_in=n_in, n_kept=n_in - len(dropped))
+    return FilterResult(
+        states=states,
+        descriptors=kept_desc,
+        dropped_idx=dropped,
+        n_in=n_in,
+        n_kept=n_in - len(dropped),
+    )
 
 
 # --------------------------------------------------------------------------- #
@@ -239,16 +257,15 @@ def _kge(y_obs: np.ndarray, y_sim: np.ndarray) -> float:
     return 1.0 - np.sqrt((r - 1) ** 2 + (std_rate - 1) ** 2 + (mu_rate - 1) ** 2)
 
 
-def _efficiency_row(obs: np.ndarray, sim: np.ndarray,
-                    with_mi: bool = True) -> dict[str, float]:
+def _efficiency_row(obs: np.ndarray, sim: np.ndarray, with_mi: bool = True) -> dict[str, float]:
     y_o = np.asarray(obs, dtype=float).ravel()
     y_s = np.asarray(sim, dtype=float).ravel()
     resid = y_o - y_s
-    ss_res = np.sum(resid ** 2)
+    ss_res = np.sum(resid**2)
     ss_tot = np.sum((y_o - y_o.mean()) ** 2)
     r2 = 1.0 - ss_res / ss_tot
-    rmse = np.sqrt(np.mean(resid ** 2))
-    l2re = np.sqrt(ss_res) / np.sqrt(np.sum(y_o ** 2))
+    rmse = np.sqrt(np.mean(resid**2))
+    l2re = np.sqrt(ss_res) / np.sqrt(np.sum(y_o**2))
     row = {
         "R2": r2,
         "KGE": _kge(y_o, y_s),
@@ -260,8 +277,8 @@ def _efficiency_row(obs: np.ndarray, sim: np.ndarray,
     if with_mi:
         try:
             from sklearn.feature_selection import mutual_info_regression
-            row["MI"] = float(mutual_info_regression(
-                y_o.reshape(-1, 1), y_s)[0])
+
+            row["MI"] = float(mutual_info_regression(y_o.reshape(-1, 1), y_s)[0])
         except Exception:
             row["MI"] = np.nan
     return row
@@ -279,21 +296,23 @@ def _summarize_runs(per_df: pd.DataFrame, cols: Sequence[str]) -> pd.Series:
             continue
         a = per_df[c].to_numpy(dtype=float)
         a = a[np.isfinite(a)]
-        out[(c, "mean")]   = np.mean(a) if a.size else np.nan
-        out[(c, "sd")]     = np.std(a, ddof=1) if a.size > 1 else np.nan
+        out[(c, "mean")] = np.mean(a) if a.size else np.nan
+        out[(c, "sd")] = np.std(a, ddof=1) if a.size > 1 else np.nan
         out[(c, "median")] = np.median(a) if a.size else np.nan
-        out[(c, "q25")]    = np.percentile(a, 25) if a.size else np.nan
-        out[(c, "q75")]    = np.percentile(a, 75) if a.size else np.nan
+        out[(c, "q25")] = np.percentile(a, 25) if a.size else np.nan
+        out[(c, "q75")] = np.percentile(a, 75) if a.size else np.nan
     s = pd.Series(out)
     s.index = pd.MultiIndex.from_tuples(s.index)
     return s
 
 
-def goodness_of_fit(states: dict[str, np.ndarray],
-                    ground_truth: dict[str, np.ndarray],
-                    reducer: str = "mean",
-                    with_mi: bool = True,
-                    agg: str = "point") -> pd.DataFrame:
+def goodness_of_fit(
+    states: dict[str, np.ndarray],
+    ground_truth: dict[str, np.ndarray],
+    reducer: str = "mean",
+    with_mi: bool = True,
+    agg: str = "point",
+) -> pd.DataFrame:
     """GOF table comparing PINN state ensembles to ground truth.
 
     ``states`` are filtered arrays ``(n_runs, T)``; ``ground_truth`` maps each
@@ -335,12 +354,15 @@ def goodness_of_fit(states: dict[str, np.ndarray],
     per_state, summ_rows, summ_index = {}, [], []
     for key in STATE_KEYS:
         if key in states and key in ground_truth:
-            arr = np.asarray(states[key])                 # (n_runs, T)
+            arr = np.asarray(states[key])  # (n_runs, T)
             truth = np.asarray(ground_truth[key]).ravel()
             per = pd.DataFrame(
-                [_efficiency_row(truth, arr[i].ravel(), with_mi=with_mi)
-                 for i in range(arr.shape[0])],
-                index=[f"run_{i}" for i in range(arr.shape[0])])
+                [
+                    _efficiency_row(truth, arr[i].ravel(), with_mi=with_mi)
+                    for i in range(arr.shape[0])
+                ],
+                index=[f"run_{i}" for i in range(arr.shape[0])],
+            )
             per = per[[c for c in cols if c in per.columns]]
             per_state[f"{key}_pinn"] = per
             summ_rows.append(_summarize_runs(per, cols))
@@ -351,9 +373,16 @@ def goodness_of_fit(states: dict[str, np.ndarray],
     return pd.DataFrame(summ_rows, index=summ_index)
 
 
-def bold_efficiency(experiment, data_params, bpl, *, reducer: str = "mean",
-                    agg: str = "point", with_mi: bool = True,
-                    per_run: bool = False) -> pd.DataFrame:
+def bold_efficiency(
+    experiment,
+    data_params,
+    bpl,
+    *,
+    reducer: str = "mean",
+    agg: str = "point",
+    with_mi: bool = True,
+    per_run: bool = False,
+) -> pd.DataFrame:
     """BOLD-reconstruction efficiency against a measured BOLD trace.
 
     Reconstructs the ensemble BOLD by convolving the HRF with the stimulus
@@ -430,19 +459,19 @@ def bold_efficiency(experiment, data_params, bpl, *, reducer: str = "mean",
     states = _as_states(experiment)
     if "hrf" not in states:
         raise KeyError("experiment has no 'hrf' ensemble to reconstruct BOLD from")
-    hrf_ens = np.asarray(states["hrf"])          # (n_runs, T)
+    hrf_ens = np.asarray(states["hrf"])  # (n_runs, T)
 
     required = ["Bold_Signal", "stimuli", "stimuli_time", "Bold_data_time"]
     missing = [k for k in required if data_params.get(k) is None]
     if missing:
         raise ValueError(f"bold_efficiency needs data_params keys: {missing}")
 
-    stim   = data_params["stimuli"]
+    stim = data_params["stimuli"]
     stim_t = data_params["stimuli_time"]
-    bdt    = data_params["Bold_data_time"]
-    bsig   = data_params["Bold_Signal"]
-    bvals  = bsig.values if hasattr(bsig, "values") else np.asarray(bsig)
-    bvals  = np.asarray(bvals, dtype=float).ravel()
+    bdt = data_params["Bold_data_time"]
+    bsig = data_params["Bold_Signal"]
+    bvals = bsig.values if hasattr(bsig, "values") else np.asarray(bsig)
+    bvals = np.asarray(bvals, dtype=float).ravel()
 
     def _score_hrf(hrf_1d):
         hrf_t = torch.tensor(np.asarray(hrf_1d).ravel(), dtype=torch.float32)
@@ -453,7 +482,7 @@ def bold_efficiency(experiment, data_params, bpl, *, reducer: str = "mean",
         return _efficiency_row(bvals, sampled, with_mi=with_mi)
 
     cols = ["R2", "KGE", "MI", "RMSE", "L2re", "Pr", "Sr"]
-    if per_run:                                   # deprecated alias
+    if per_run:  # deprecated alias
         agg = "per_run"
     if agg not in ("point", "per_run", "summary"):
         raise ValueError("agg must be 'point', 'per_run' or 'summary'")
@@ -466,16 +495,24 @@ def bold_efficiency(experiment, data_params, bpl, *, reducer: str = "mean",
 
     per = pd.DataFrame(
         [_score_hrf(hrf_ens[i]) for i in range(hrf_ens.shape[0])],
-        index=[f"run_{i}" for i in range(hrf_ens.shape[0])])
+        index=[f"run_{i}" for i in range(hrf_ens.shape[0])],
+    )
     per = per[[c for c in cols if c in per.columns]]
     if agg == "per_run":
         return per
     return _summarize_runs(per, cols).to_frame("bold").T
 
 
-def full_efficiency(experiment, data_params, bpl, *, ground_truth=None,
-                    reducer: str = "mean", agg: str = "point",
-                    with_mi: bool = True) -> pd.DataFrame:
+def full_efficiency(
+    experiment,
+    data_params,
+    bpl,
+    *,
+    ground_truth=None,
+    reducer: str = "mean",
+    agg: str = "point",
+    with_mi: bool = True,
+) -> pd.DataFrame:
     """Combined efficiency over all state variables **and** BOLD, in one table.
 
     Stacks :func:`goodness_of_fit` (state ensembles f, m, v, q, hrf vs
@@ -497,12 +534,12 @@ def full_efficiency(experiment, data_params, bpl, *, ground_truth=None,
     """
     parts = []
     if ground_truth is not None:
-        gof = goodness_of_fit(_as_states(experiment), ground_truth,
-                              reducer=reducer, with_mi=with_mi, agg=agg)
+        gof = goodness_of_fit(
+            _as_states(experiment), ground_truth, reducer=reducer, with_mi=with_mi, agg=agg
+        )
         if not gof.empty:
             parts.append(gof)
-    bold = bold_efficiency(experiment, data_params, bpl,
-                           reducer=reducer, agg=agg, with_mi=with_mi)
+    bold = bold_efficiency(experiment, data_params, bpl, reducer=reducer, agg=agg, with_mi=with_mi)
     parts.append(bold)
     if agg == "per_run":
         # goodness_of_fit per_run has a (state, run) MultiIndex; bold has a
@@ -514,8 +551,7 @@ def full_efficiency(experiment, data_params, bpl, *, ground_truth=None,
                 tagged.append(p)
             else:
                 p2 = p.copy()
-                p2.index = pd.MultiIndex.from_product(
-                    [["bold"], p.index], names=["state", "run"])
+                p2.index = pd.MultiIndex.from_product([["bold"], p.index], names=["state", "run"])
                 tagged.append(p2)
         return pd.concat(tagged)
     return pd.concat(parts)
@@ -524,11 +560,14 @@ def full_efficiency(experiment, data_params, bpl, *, ground_truth=None,
 # --------------------------------------------------------------------------- #
 # Stage 5 — group comparison statistics
 # --------------------------------------------------------------------------- #
-def compare_groups(desc_a: pd.DataFrame, desc_b: pd.DataFrame,
-                   labels: tuple[str, str] = ("A", "B"),
-                   alpha: float = 0.05,
-                   normality_alpha: float = 0.05,
-                   features: Sequence[str] = DESCRIPTORS) -> pd.DataFrame:
+def compare_groups(
+    desc_a: pd.DataFrame,
+    desc_b: pd.DataFrame,
+    labels: tuple[str, str] = ("A", "B"),
+    alpha: float = 0.05,
+    normality_alpha: float = 0.05,
+    features: Sequence[str] = DESCRIPTORS,
+) -> pd.DataFrame:
     """Per-descriptor two-group comparison with multiple-testing correction.
 
     For each descriptor:
@@ -562,29 +601,33 @@ def compare_groups(desc_a: pd.DataFrame, desc_b: pd.DataFrame,
             effect_name = "rank-biserial"
 
         p_adj = min(p * n_tests, 1.0)
-        rows.append({
-            "Feature": feat,
-            "Test": test_name,
-            f"n_{labels[0]}": len(x),
-            f"n_{labels[1]}": len(y),
-            f"Normal_{labels[0]}": normal_x,
-            f"Normal_{labels[1]}": normal_y,
-            "statistic": test_stat,
-            "p_value": p,
-            "p_adj_bonferroni": p_adj,
-            f"significant(alpha={alpha:g})": p_adj < alpha,
-            "effect_size": effect,
-            "effect_type": effect_name,
-        })
+        rows.append(
+            {
+                "Feature": feat,
+                "Test": test_name,
+                f"n_{labels[0]}": len(x),
+                f"n_{labels[1]}": len(y),
+                f"Normal_{labels[0]}": normal_x,
+                f"Normal_{labels[1]}": normal_y,
+                "statistic": test_stat,
+                "p_value": p,
+                "p_adj_bonferroni": p_adj,
+                f"significant(alpha={alpha:g})": p_adj < alpha,
+                "effect_size": effect,
+                "effect_type": effect_name,
+            }
+        )
     return pd.DataFrame(rows)
 
 
-def compare_to_ground_truth(desc: pd.DataFrame,
-                            ground_truth: "pd.Series | dict | pd.DataFrame",
-                            label: str = "ensemble",
-                            alpha: float = 0.05,
-                            normality_alpha: float = 0.05,
-                            features: Sequence[str] = DESCRIPTORS) -> pd.DataFrame:
+def compare_to_ground_truth(
+    desc: pd.DataFrame,
+    ground_truth: "pd.Series | dict | pd.DataFrame",
+    label: str = "ensemble",
+    alpha: float = 0.05,
+    normality_alpha: float = 0.05,
+    features: Sequence[str] = DESCRIPTORS,
+) -> pd.DataFrame:
     """Per-descriptor **one-sample** test: does the ensemble differ from truth?
 
     The ground truth is a single deterministic HRF, so each descriptor has one
@@ -623,7 +666,7 @@ def compare_to_ground_truth(desc: pd.DataFrame,
         else:
             test_name = "Wilcoxon signed-rank"
             nz = d[d != 0]
-            if len(nz) == 0:                       # ensemble identical to truth
+            if len(nz) == 0:  # ensemble identical to truth
                 test_stat, p, effect = np.nan, 1.0, 0.0
             else:
                 test_stat, p = stats.wilcoxon(nz)
@@ -635,26 +678,33 @@ def compare_to_ground_truth(desc: pd.DataFrame,
             effect_name = "rank-biserial (matched)"
 
         p_adj = min(p * n_tests, 1.0)
-        rows.append({
-            "Feature": feat,
-            "Test": test_name,
-            f"n_{label}": len(x),
-            f"Normal_{label}": normal_x,
-            "ground_truth": mu0,
-            f"mean_{label}": float(np.mean(x)),
-            "statistic": test_stat,
-            "p_value": p,
-            "p_adj_bonferroni": p_adj,
-            f"significant(alpha={alpha:g})": p_adj < alpha,
-            "effect_size": effect,
-            "effect_type": effect_name,
-        })
+        rows.append(
+            {
+                "Feature": feat,
+                "Test": test_name,
+                f"n_{label}": len(x),
+                f"Normal_{label}": normal_x,
+                "ground_truth": mu0,
+                f"mean_{label}": float(np.mean(x)),
+                "statistic": test_stat,
+                "p_value": p,
+                "p_adj_bonferroni": p_adj,
+                f"significant(alpha={alpha:g})": p_adj < alpha,
+                "effect_size": effect,
+                "effect_type": effect_name,
+            }
+        )
     return pd.DataFrame(rows)
 
 
-def ground_truth_table(experiment, ground_truth, label: str = "ensemble",
-                       alpha: float = 0.05, normality_alpha: float = 0.05,
-                       features: Sequence[str] = DESCRIPTORS) -> pd.DataFrame:
+def ground_truth_table(
+    experiment,
+    ground_truth,
+    label: str = "ensemble",
+    alpha: float = 0.05,
+    normality_alpha: float = 0.05,
+    features: Sequence[str] = DESCRIPTORS,
+) -> pd.DataFrame:
     """Compact one-sample ensemble-vs-truth table for a simulated experiment.
 
     A thin, presentation-oriented wrapper around :func:`compare_to_ground_truth`
@@ -691,14 +741,27 @@ def ground_truth_table(experiment, ground_truth, label: str = "ensemble",
     family). Bonferroni correction is applied across ``features``.
     """
     desc = getattr(experiment, "descriptors", experiment)
-    s = compare_to_ground_truth(desc, ground_truth, label=label, alpha=alpha,
-                                normality_alpha=normality_alpha,
-                                features=features)
-    rename = {f"n_{label}": "n", f"Normal_{label}": "Normal",
-              "p_adj_bonferroni": "p_adj"}
-    cols = ["Feature", "Test", f"n_{label}", f"Normal_{label}", "statistic",
-            "p_value", "p_adj_bonferroni", f"significant(alpha={alpha:g})",
-            "effect_size", "effect_type"]
+    s = compare_to_ground_truth(
+        desc,
+        ground_truth,
+        label=label,
+        alpha=alpha,
+        normality_alpha=normality_alpha,
+        features=features,
+    )
+    rename = {f"n_{label}": "n", f"Normal_{label}": "Normal", "p_adj_bonferroni": "p_adj"}
+    cols = [
+        "Feature",
+        "Test",
+        f"n_{label}",
+        f"Normal_{label}",
+        "statistic",
+        "p_value",
+        "p_adj_bonferroni",
+        f"significant(alpha={alpha:g})",
+        "effect_size",
+        "effect_type",
+    ]
     return s[cols].rename(columns=rename)
 
 
@@ -712,15 +775,22 @@ def _resolve_margin(spec, mu0: float) -> float:
     if isinstance(spec, str):
         s = spec.strip()
         if not s.endswith("%"):
-            raise ValueError(f"margin string {spec!r} must end with '%' "
-                             "(e.g. '2%'); use a number for an absolute margin")
+            raise ValueError(
+                f"margin string {spec!r} must end with '%' "
+                "(e.g. '2%'); use a number for an absolute margin"
+            )
         return float(s[:-1]) / 100.0 * abs(mu0)
     return float(spec)
 
 
-def ground_truth_bayes(experiment, ground_truth, margins,
-                       label: str = "ensemble", cred_mass: float = 0.95,
-                       features: Sequence[str] = DESCRIPTORS) -> pd.DataFrame:
+def ground_truth_bayes(
+    experiment,
+    ground_truth,
+    margins,
+    label: str = "ensemble",
+    cred_mass: float = 0.95,
+    features: Sequence[str] = DESCRIPTORS,
+) -> pd.DataFrame:
     """Bayesian ensemble-vs-truth equivalence table (analytic conjugate model).
 
     The frequentist :func:`ground_truth_table` tests the point null "bias = 0",
@@ -789,15 +859,19 @@ def ground_truth_bayes(experiment, ground_truth, margins,
 
     desc = getattr(experiment, "descriptors", experiment)
     features = list(features)
-    gt = ground_truth.iloc[0] if isinstance(ground_truth, pd.DataFrame) \
+    gt = (
+        ground_truth.iloc[0]
+        if isinstance(ground_truth, pd.DataFrame)
         else pd.Series(dict(ground_truth))
+    )
 
     missing = [f for f in features if f not in margins]
     if missing:
         raise ValueError(
             f"margins is missing an entry for {missing}. The ROPE margin is a "
             "required scientific choice (there is no safe default) — give each "
-            "descriptor an absolute value (e.g. 0.1) or a percentage (e.g. '2%').")
+            "descriptor an absolute value (e.g. 0.1) or a percentage (e.g. '2%')."
+        )
 
     q = (1.0 + cred_mass) / 2.0
     rows = []
@@ -807,12 +881,12 @@ def ground_truth_bayes(experiment, ground_truth, margins,
         mu0 = float(gt[feat])
         mean = float(np.mean(x))
         s = float(np.std(x, ddof=1))
-        se = s / np.sqrt(n)                    # posterior scale of the bias
-        b = mean - mu0                          # posterior location of the bias
+        se = s / np.sqrt(n)  # posterior scale of the bias
+        b = mean - mu0  # posterior location of the bias
         df = n - 1
         rope = _resolve_margin(margins[feat], mu0)
 
-        post = stats.t(df, loc=b, scale=se)     # exact bias posterior
+        post = stats.t(df, loc=b, scale=se)  # exact bias posterior
         tcrit = stats.t.ppf(q, df)
         lo, hi = b - tcrit * se, b + tcrit * se
         pct_in = float(post.cdf(rope) - post.cdf(-rope))
@@ -825,28 +899,36 @@ def ground_truth_bayes(experiment, ground_truth, margins,
         else:
             v = "undecided"
 
-        rows.append({
-            "Feature": feat,
-            "n": n,
-            "ground_truth": mu0,
-            f"mean_{label}": mean,
-            "bias": b,
-            "bias_pct": 100.0 * b / mu0 if mu0 != 0 else np.nan,
-            "ROPE": rope,
-            "HDI_low": lo,
-            "HDI_high": hi,
-            "pct_in_rope": 100.0 * pct_in,
-            "P_direction": p_dir,
-            "verdict": v,
-        })
+        rows.append(
+            {
+                "Feature": feat,
+                "n": n,
+                "ground_truth": mu0,
+                f"mean_{label}": mean,
+                "bias": b,
+                "bias_pct": 100.0 * b / mu0 if mu0 != 0 else np.nan,
+                "ROPE": rope,
+                "HDI_low": lo,
+                "HDI_high": hi,
+                "pct_in_rope": 100.0 * pct_in,
+                "P_direction": p_dir,
+                "verdict": v,
+            }
+        )
     return pd.DataFrame(rows)
 
 
-def compare_groups_bayes(desc_a, desc_b, margins,
-                         labels: tuple[str, str] = ("A", "B"),
-                         cred_mass: float = 0.95, method: str = "welch",
-                         n_draws: int = 200_000, seed: int = 0,
-                         features: Sequence[str] = DESCRIPTORS) -> pd.DataFrame:
+def compare_groups_bayes(
+    desc_a,
+    desc_b,
+    margins,
+    labels: tuple[str, str] = ("A", "B"),
+    cred_mass: float = 0.95,
+    method: str = "welch",
+    n_draws: int = 200_000,
+    seed: int = 0,
+    features: Sequence[str] = DESCRIPTORS,
+) -> pd.DataFrame:
     """Bayesian two-group practical-equivalence table (unequal variances).
 
     The Bayesian counterpart of :func:`compare_groups`. Where that function
@@ -936,7 +1018,8 @@ def compare_groups_bayes(desc_a, desc_b, margins,
         raise ValueError(
             f"margins is missing an entry for {missing}. The ROPE margin is a "
             "required scientific choice (there is no safe default) — give each "
-            "descriptor an absolute value (e.g. 0.1) or a percentage (e.g. '2%').")
+            "descriptor an absolute value (e.g. 0.1) or a percentage (e.g. '2%')."
+        )
 
     q = (1.0 + cred_mass) / 2.0
     rng = np.random.default_rng(seed)
@@ -955,17 +1038,20 @@ def compare_groups_bayes(desc_a, desc_b, margins,
 
         if method == "mc":
             draws_a = stats.t(na - 1, loc=mean_a, scale=sa / np.sqrt(na)).rvs(
-                n_draws, random_state=rng)
+                n_draws, random_state=rng
+            )
             draws_b = stats.t(nb - 1, loc=mean_b, scale=sb / np.sqrt(nb)).rvs(
-                n_draws, random_state=rng)
+                n_draws, random_state=rng
+            )
             d = draws_a - draws_b
             lo, hi = np.quantile(d, [1 - q, q])
             pct_in = float(np.mean((d > -rope) & (d < rope)))
             p_dir = float(max(np.mean(d > 0), np.mean(d < 0)))
-        else:                                   # analytic Behrens-Fisher / Welch
-            se = np.sqrt(sea2 + seb2)           # posterior scale of Delta
+        else:  # analytic Behrens-Fisher / Welch
+            se = np.sqrt(sea2 + seb2)  # posterior scale of Delta
             df = (sea2 + seb2) ** 2 / (
-                sea2**2 / (na - 1) + seb2**2 / (nb - 1))   # Welch-Satterthwaite
+                sea2**2 / (na - 1) + seb2**2 / (nb - 1)
+            )  # Welch-Satterthwaite
             post = stats.t(df, loc=delta, scale=se)
             tcrit = stats.t.ppf(q, df)
             lo, hi = delta - tcrit * se, delta + tcrit * se
@@ -979,29 +1065,36 @@ def compare_groups_bayes(desc_a, desc_b, margins,
         else:
             v = "undecided"
 
-        rows.append({
-            "Feature": feat,
-            f"n_{la}": na,
-            f"n_{lb}": nb,
-            f"mean_{la}": mean_a,
-            f"mean_{lb}": mean_b,
-            "delta": delta,
-            "delta_pct": 100.0 * delta / pooled_mag if pooled_mag != 0 else np.nan,
-            "ROPE": rope,
-            "HDI_low": lo,
-            "HDI_high": hi,
-            "pct_in_rope": 100.0 * pct_in,
-            "P_direction": p_dir,
-            "verdict": v,
-        })
+        rows.append(
+            {
+                "Feature": feat,
+                f"n_{la}": na,
+                f"n_{lb}": nb,
+                f"mean_{la}": mean_a,
+                f"mean_{lb}": mean_b,
+                "delta": delta,
+                "delta_pct": 100.0 * delta / pooled_mag if pooled_mag != 0 else np.nan,
+                "ROPE": rope,
+                "HDI_low": lo,
+                "HDI_high": hi,
+                "pct_in_rope": 100.0 * pct_in,
+                "P_direction": p_dir,
+                "verdict": v,
+            }
+        )
     return pd.DataFrame(rows)
 
 
-def bayes_comparison_table(desc_a, desc_b, margins,
-                           labels: tuple[str, str] = ("A", "B"),
-                           cred_mass: float = 0.95, method: str = "welch",
-                           features: Sequence[str] = DESCRIPTORS,
-                           **kwargs) -> pd.DataFrame:
+def bayes_comparison_table(
+    desc_a,
+    desc_b,
+    margins,
+    labels: tuple[str, str] = ("A", "B"),
+    cred_mass: float = 0.95,
+    method: str = "welch",
+    features: Sequence[str] = DESCRIPTORS,
+    **kwargs,
+) -> pd.DataFrame:
     """Compact two-group Bayesian equivalence table (paper Fig. descriptor).
 
     A thin, presentation-oriented wrapper around :func:`compare_groups_bayes`,
@@ -1045,12 +1138,31 @@ def bayes_comparison_table(desc_a, desc_b, margins,
     and as ``delta_pct`` of the pooled-mean magnitude.
     """
     la, lb = labels
-    s = compare_groups_bayes(desc_a, desc_b, margins, labels=labels,
-                             cred_mass=cred_mass, method=method,
-                             features=features, **kwargs)
-    cols = ["Feature", f"n_{la}", f"n_{lb}", f"mean_{la}", f"mean_{lb}",
-            "delta", "delta_pct", "ROPE", "HDI_low", "HDI_high",
-            "pct_in_rope", "P_direction", "verdict"]
+    s = compare_groups_bayes(
+        desc_a,
+        desc_b,
+        margins,
+        labels=labels,
+        cred_mass=cred_mass,
+        method=method,
+        features=features,
+        **kwargs,
+    )
+    cols = [
+        "Feature",
+        f"n_{la}",
+        f"n_{lb}",
+        f"mean_{la}",
+        f"mean_{lb}",
+        "delta",
+        "delta_pct",
+        "ROPE",
+        "HDI_low",
+        "HDI_high",
+        "pct_in_rope",
+        "P_direction",
+        "verdict",
+    ]
     return s[cols]
 
 
@@ -1071,12 +1183,15 @@ class ExperimentResult:
         return self.filtered.descriptors
 
 
-def run_analysis(pkl: str | dict, name: str = "experiment",
-                 ground_truth: dict[str, np.ndarray] | None = None,
-                 max_time: float = 30.0,
-                 with_mi: bool = True,
-                 reducer: str = "mean",
-                 agg: str = "point") -> ExperimentResult:
+def run_analysis(
+    pkl: str | dict,
+    name: str = "experiment",
+    ground_truth: dict[str, np.ndarray] | None = None,
+    max_time: float = 30.0,
+    with_mi: bool = True,
+    reducer: str = "mean",
+    agg: str = "point",
+) -> ExperimentResult:
     """Load -> describe -> filter -> (optional GOF) for one experiment.
 
     ``reducer`` and ``agg`` are forwarded to :func:`goodness_of_fit` when a
@@ -1089,31 +1204,44 @@ def run_analysis(pkl: str | dict, name: str = "experiment",
     filt = filter_implausible(loop, descriptors=desc_raw, max_time=max_time)
     gof = None
     if ground_truth is not None:
-        gof = goodness_of_fit(filt.states, ground_truth,
-                              reducer=reducer, with_mi=with_mi, agg=agg)
+        gof = goodness_of_fit(filt.states, ground_truth, reducer=reducer, with_mi=with_mi, agg=agg)
     return ExperimentResult(
-        name=name, loop=loop, descriptors_raw=desc_raw,
-        filtered=filt, gof=gof,
-        meta={"n_in": filt.n_in, "n_kept": filt.n_kept,
-              "n_dropped": filt.n_dropped, "max_time": max_time},
+        name=name,
+        loop=loop,
+        descriptors_raw=desc_raw,
+        filtered=filt,
+        gof=gof,
+        meta={
+            "n_in": filt.n_in,
+            "n_kept": filt.n_kept,
+            "n_dropped": filt.n_dropped,
+            "max_time": max_time,
+        },
     )
 
 
 # --------------------------------------------------------------------------- #
 # Stage 6 — reporting / figures
 # --------------------------------------------------------------------------- #
-def _descriptor_box(ax, datasets: Sequence[np.ndarray], colors: Sequence,
-                    labels: Sequence[str]) -> None:
+def _descriptor_box(
+    ax, datasets: Sequence[np.ndarray], colors: Sequence, labels: Sequence[str]
+) -> None:
     """Draw the shared descriptor aesthetic: filled boxplots + jittered points.
 
     Used by both :func:`plot_hrf_descriptors` (one dataset) and
     :func:`plot_descriptor_comparison` (two+), so the visual feel stays locked
     across every descriptor figure.
     """
-    bp = ax.boxplot(list(datasets), patch_artist=True, widths=0.6,
-                    showfliers=False, medianprops=dict(color="black"))
+    bp = ax.boxplot(
+        list(datasets),
+        patch_artist=True,
+        widths=0.6,
+        showfliers=False,
+        medianprops=dict(color="black"),
+    )
     for patch, c in zip(bp["boxes"], colors):
-        patch.set_facecolor(c); patch.set_alpha(0.55)
+        patch.set_facecolor(c)
+        patch.set_alpha(0.55)
     for i, (data, c) in enumerate(zip(datasets, colors), start=1):
         jit = np.random.default_rng(0).normal(0, 0.05, len(data))
         ax.plot(i + jit, data, ".", color=c, ms=3, alpha=0.5, zorder=3)
@@ -1121,8 +1249,9 @@ def _descriptor_box(ax, datasets: Sequence[np.ndarray], colors: Sequence,
     ax.set_xticklabels(labels)
 
 
-def _descriptor_raincloud(ax, datasets: Sequence[np.ndarray], colors: Sequence,
-                          labels: Sequence[str]) -> None:
+def _descriptor_raincloud(
+    ax, datasets: Sequence[np.ndarray], colors: Sequence, labels: Sequence[str]
+) -> None:
     """Raincloud counterpart of :func:`_descriptor_box` — same signature.
 
     For each group draws, in the group's own colour: a half-violin KDE *cloud*
@@ -1139,27 +1268,33 @@ def _descriptor_raincloud(ax, datasets: Sequence[np.ndarray], colors: Sequence,
             continue
         if len(y) > 1 and np.ptp(y) > 0:
             from scipy.stats import gaussian_kde
+
             kde = gaussian_kde(y)
             ys = np.linspace(y.min(), y.max(), 200)
             d = kde(ys)
             d = d / d.max() * 0.32
             ax.fill_betweenx(ys, i - d, i, color=c, alpha=0.40, lw=0, zorder=2)
             ax.plot(i - d, ys, color=c, lw=1.0, zorder=2)
-        ax.boxplot(y, positions=[i], widths=0.10, showfliers=False,
-                   medianprops=dict(color="black", linewidth=1.6),
-                   boxprops=dict(linewidth=1.2, color=c),
-                   whiskerprops=dict(linewidth=1.2, color=c),
-                   capprops=dict(linewidth=1.2, color=c))
-        ax.plot(i + 0.20 + rng.normal(0, 0.04, len(y)), y, ".",
-                color=c, ms=3, alpha=0.5, zorder=3)
+        ax.boxplot(
+            y,
+            positions=[i],
+            widths=0.10,
+            showfliers=False,
+            medianprops=dict(color="black", linewidth=1.6),
+            boxprops=dict(linewidth=1.2, color=c),
+            whiskerprops=dict(linewidth=1.2, color=c),
+            capprops=dict(linewidth=1.2, color=c),
+        )
+        ax.plot(i + 0.20 + rng.normal(0, 0.04, len(y)), y, ".", color=c, ms=3, alpha=0.5, zorder=3)
     n = len(datasets)
     ax.set_xticks(range(1, n + 1))
     ax.set_xticklabels(labels)
     ax.set_xlim(0.4, n + 0.7)
 
 
-def _ground_truth_descriptors(hrf_true=None, ground_truth=None,
-                              max_time: float = 30.0) -> "pd.Series | None":
+def _ground_truth_descriptors(
+    hrf_true=None, ground_truth=None, max_time: float = 30.0
+) -> "pd.Series | None":
     """Resolve a ground-truth descriptor Series from either input form.
 
     ``hrf_true`` is a 1-D ground-truth HRF curve (run through
@@ -1171,25 +1306,34 @@ def _ground_truth_descriptors(hrf_true=None, ground_truth=None,
             return ground_truth.iloc[0]
         return pd.Series(dict(ground_truth))
     if hrf_true is not None:
-        arr = np.asarray(hrf_true).ravel()[None, :]     # (1, T)
+        arr = np.asarray(hrf_true).ravel()[None, :]  # (1, T)
         return describe_hrfs(arr, max_time=max_time).iloc[0]
     return None
 
 
 # Locked scientific exponents per descriptor (keeps y-ticks clean & aligned)
-_DESCRIPTOR_EXP = {"HP": -3, "TTP[s]": 0, "FWHM[s]": 0, "TO[s]": 0,
-                   "AUC": -2, "MU": -4, "TTU[s]": 1, "TT0[s]": 1}
+_DESCRIPTOR_EXP = {
+    "HP": -3,
+    "TTP[s]": 0,
+    "FWHM[s]": 0,
+    "TO[s]": 0,
+    "AUC": -2,
+    "MU": -4,
+    "TTU[s]": 1,
+    "TT0[s]": 1,
+}
 # Marker colours (threaded across the whole figure)
-_MEAN_COLOR = "#e41a1c"       # red  — mean
-_MEDIAN_COLOR = "#ff7f0e"     # orange — median
-_TRUTH_COLOR = "#1f4ed8"      # blue — numerical/theoretic ground truth
-_SIG_COLOR = "black"          # significance asterisk (kept off the colour triad)
-_ROPE_COLOR = "#1f4ed8"       # ROPE tolerance band — shares the truth hue (one entity)
-_UNDECIDED_COLOR = "0.45"     # grey "?" for a straddling HDI (undecided verdict)
+_MEAN_COLOR = "#e41a1c"  # red  — mean
+_MEDIAN_COLOR = "#ff7f0e"  # orange — median
+_TRUTH_COLOR = "#1f4ed8"  # blue — numerical/theoretic ground truth
+_SIG_COLOR = "black"  # significance asterisk (kept off the colour triad)
+_ROPE_COLOR = "#1f4ed8"  # ROPE tolerance band — shares the truth hue (one entity)
+_UNDECIDED_COLOR = "0.45"  # grey "?" for a straddling HDI (undecided verdict)
 
 
 def _lock_exponent(ax, exponent):
     import matplotlib.ticker as mticker
+
     fmt = mticker.ScalarFormatter(useMathText=True)
     fmt.set_scientific(True)
     fmt.set_powerlimits((exponent, exponent))
@@ -1197,7 +1341,7 @@ def _lock_exponent(ax, exponent):
     ax.ticklabel_format(axis="y", style="sci")
 
 
-_CLOUD_COLOR = "#5b9bd5"      # KDE cloud / HRF estimation (light blue)
+_CLOUD_COLOR = "#5b9bd5"  # KDE cloud / HRF estimation (light blue)
 
 
 def _raincloud_panel(ax, y, rng, pos=1.0, cloud_color=_CLOUD_COLOR):
@@ -1213,33 +1357,49 @@ def _raincloud_panel(ax, y, rng, pos=1.0, cloud_color=_CLOUD_COLOR):
         return
     if len(y) > 1 and np.ptp(y) > 0:
         from scipy.stats import gaussian_kde
+
         kde = gaussian_kde(y)
         ys = np.linspace(y.min(), y.max(), 200)
         d = kde(ys)
         d = d / d.max() * 0.33
         ax.fill_betweenx(ys, pos - d, pos, color=cloud_color, alpha=0.40, lw=0)
         ax.plot(pos - d, ys, color=cloud_color, lw=1.0)
-    ax.boxplot(y, positions=[pos], widths=0.10, showfliers=False,
-               medianprops=dict(color=_MEDIAN_COLOR, linewidth=2),
-               boxprops=dict(linewidth=1.3),
-               whiskerprops=dict(linewidth=1.3),
-               capprops=dict(linewidth=1.3))
-    ax.plot(pos + 0.22 + rng.normal(0, 0.045, len(y)), y, ".",
-            color="0.35", ms=3, alpha=0.45, zorder=1)
+    ax.boxplot(
+        y,
+        positions=[pos],
+        widths=0.10,
+        showfliers=False,
+        medianprops=dict(color=_MEDIAN_COLOR, linewidth=2),
+        boxprops=dict(linewidth=1.3),
+        whiskerprops=dict(linewidth=1.3),
+        capprops=dict(linewidth=1.3),
+    )
+    ax.plot(
+        pos + 0.22 + rng.normal(0, 0.045, len(y)), y, ".", color="0.35", ms=3, alpha=0.45, zorder=1
+    )
     ax.set_xlim(pos - 0.5, pos + 0.55)
 
 
-def plot_hrf_descriptors(desc: pd.DataFrame, label: str = "experiment",
-                         hrf_true=None, ground_truth=None, hrf_ensemble=None,
-                         stats_df: pd.DataFrame | None = None,
-                         margins: dict | None = None,
-                         alpha: float = 0.05, show_significance: bool = True,
-                         sig_loc: str = "top", show_jitter: bool = True,
-                         style: str = "box",
-                         gt_marker: str = "*", dt: float = 0.01,
-                         max_time: float = 30.0,
-                         features: Sequence[str] = DESCRIPTORS,
-                         figsize=None, title: str = "HRF descriptors"):
+def plot_hrf_descriptors(
+    desc: pd.DataFrame,
+    label: str = "experiment",
+    hrf_true=None,
+    ground_truth=None,
+    hrf_ensemble=None,
+    stats_df: pd.DataFrame | None = None,
+    margins: dict | None = None,
+    alpha: float = 0.05,
+    show_significance: bool = True,
+    sig_loc: str = "top",
+    show_jitter: bool = True,
+    style: str = "box",
+    gt_marker: str = "*",
+    dt: float = 0.01,
+    max_time: float = 30.0,
+    features: Sequence[str] = DESCRIPTORS,
+    figsize=None,
+    title: str = "HRF descriptors",
+):
     """Single-group descriptor figure — journal layout.
 
     2 x 4 grid of unfilled boxplots (one descriptor each) beside a tall HRF
@@ -1309,16 +1469,16 @@ def plot_hrf_descriptors(desc: pd.DataFrame, label: str = "experiment",
     #   * frequentist (ground_truth_table / compare_to_ground_truth):
     #     'significant' column → the classic "* differs from truth" star.
     # If no stats_df is passed, `margins` decides which is computed internally.
-    mode = None                      # "bayes" | "freq" | None
+    mode = None  # "bayes" | "freq" | None
     sig_map, verdict_map, rope_map = {}, {}, {}
     if show_significance and gt is not None:
         if stats_df is None:
             if margins is not None:
-                stats_df = ground_truth_bayes(desc, gt, margins, label=label,
-                                              features=features)
+                stats_df = ground_truth_bayes(desc, gt, margins, label=label, features=features)
             else:
-                stats_df = compare_to_ground_truth(desc, gt, label=label,
-                                                   alpha=alpha, features=features)
+                stats_df = compare_to_ground_truth(
+                    desc, gt, label=label, alpha=alpha, features=features
+                )
         if "verdict" in stats_df.columns:
             mode = "bayes"
             verdict_map = {r["Feature"]: str(r["verdict"]) for _, r in stats_df.iterrows()}
@@ -1344,21 +1504,19 @@ def plot_hrf_descriptors(desc: pd.DataFrame, label: str = "experiment",
         total_units = ncol * 1.5 + 3.5
         default_figsize = (total_units * 2.526, 9)
         fs = figsize or default_figsize
-        mosaic = [[f"b{r*ncol+c+1}" for c in range(ncol)] + ["hrf"]
-                  for r in range(nrow)]
+        mosaic = [[f"b{r * ncol + c + 1}" for c in range(ncol)] + ["hrf"] for r in range(nrow)]
         wr = [1.5] * ncol + [3.5]
-        fig, axd = plt.subplot_mosaic(mosaic, figsize=fs,
-                                      constrained_layout=True,
-                                      gridspec_kw={"width_ratios": wr})
-        boxes = [axd[f"b{i+1}"] for i in range(len(features))]
+        fig, axd = plt.subplot_mosaic(
+            mosaic, figsize=fs, constrained_layout=True, gridspec_kw={"width_ratios": wr}
+        )
+        boxes = [axd[f"b{i + 1}"] for i in range(len(features))]
         hrf_ax = axd["hrf"]
     else:
         # Box-only path: plain nrow x ncol grid at the same per-panel
         # geometry as the legacy mode's descriptor boxes, matching
         # plot_descriptor_comparison.
         fs = figsize or (ncol * 3.79 * 0.72, 3.4 * nrow)
-        fig, axarr = plt.subplots(nrow, ncol, figsize=fs,
-                                  constrained_layout=True)
+        fig, axarr = plt.subplots(nrow, ncol, figsize=fs, constrained_layout=True)
         boxes = list(np.atleast_1d(axarr).ravel())
         hrf_ax = None
 
@@ -1368,20 +1526,32 @@ def plot_hrf_descriptors(desc: pd.DataFrame, label: str = "experiment",
         ax = boxes[k]
         y = desc[feat].dropna().to_numpy()
         if raincloud:
-            _raincloud_panel(ax, y, rng, pos=1.0)   # no mean dot in raincloud
-            ax.set_xticks([1.0]); ax.set_xticklabels([feat])
+            _raincloud_panel(ax, y, rng, pos=1.0)  # no mean dot in raincloud
+            ax.set_xticks([1.0])
+            ax.set_xticklabels([feat])
         else:
-            ax.boxplot(y, tick_labels=[feat], widths=0.35,
-                       medianprops=dict(color=_MEDIAN_COLOR, linewidth=2),
-                       boxprops=dict(linewidth=1.5),
-                       whiskerprops=dict(linewidth=1.5),
-                       capprops=dict(linewidth=1.5),
-                       flierprops=dict(marker="o", markersize=3,
-                                       markerfacecolor="none",
-                                       markeredgecolor="0.5"))
+            ax.boxplot(
+                y,
+                tick_labels=[feat],
+                widths=0.35,
+                medianprops=dict(color=_MEDIAN_COLOR, linewidth=2),
+                boxprops=dict(linewidth=1.5),
+                whiskerprops=dict(linewidth=1.5),
+                capprops=dict(linewidth=1.5),
+                flierprops=dict(
+                    marker="o", markersize=3, markerfacecolor="none", markeredgecolor="0.5"
+                ),
+            )
             if show_jitter and len(y):
-                ax.plot(1 + rng.normal(0, 0.045, len(y)), y, ".",
-                        color="0.35", ms=3, alpha=0.35, zorder=1)
+                ax.plot(
+                    1 + rng.normal(0, 0.045, len(y)),
+                    y,
+                    ".",
+                    color="0.35",
+                    ms=3,
+                    alpha=0.35,
+                    zorder=1,
+                )
             if len(y):
                 ax.plot(1, y.mean(), "o", color=_MEAN_COLOR, ms=9, zorder=5)
 
@@ -1394,24 +1564,35 @@ def plot_hrf_descriptors(desc: pd.DataFrame, label: str = "experiment",
             # full-width lines dominate it; a compact bar beside the box keeps
             # the tolerance legible without forcing the y-range open.
             rope = rope_map.get(feat)
-            x_star = 1.0                         # truth star x-position
+            x_star = 1.0  # truth star x-position
             if mode == "bayes" and rope is not None:
                 x_rope = 1.55
-                x_star = x_rope                  # star rides on the ROPE bar
-                ax.plot([x_rope, x_rope], [mu0 - rope, mu0 + rope],
-                        color=_ROPE_COLOR, lw=1.4, alpha=0.85,
-                        solid_capstyle="butt", zorder=4)
+                x_star = x_rope  # star rides on the ROPE bar
+                ax.plot(
+                    [x_rope, x_rope],
+                    [mu0 - rope, mu0 + rope],
+                    color=_ROPE_COLOR,
+                    lw=1.4,
+                    alpha=0.85,
+                    solid_capstyle="butt",
+                    zorder=4,
+                )
                 # small caps so the interval endpoints read clearly
                 for edge in (mu0 - rope, mu0 + rope):
-                    ax.plot([x_rope - 0.05, x_rope + 0.05], [edge, edge],
-                            color=_ROPE_COLOR, lw=1.4, alpha=0.85, zorder=4)
+                    ax.plot(
+                        [x_rope - 0.05, x_rope + 0.05],
+                        [edge, edge],
+                        color=_ROPE_COLOR,
+                        lw=1.4,
+                        alpha=0.85,
+                        zorder=4,
+                    )
                 ax.set_xlim(0.55, 1.8)
             # truth star — centred on μ₀; on the ROPE bar in Bayesian mode
-            ax.plot(x_star, mu0, marker=gt_marker, ms=14, color=_TRUTH_COLOR,
-                    ls="none", zorder=6)
+            ax.plot(x_star, mu0, marker=gt_marker, ms=14, color=_TRUTH_COLOR, ls="none", zorder=6)
 
             # verdict mark
-            mark = None                                  # (glyph, color, fontsize)
+            mark = None  # (glyph, color, fontsize)
             if mode == "freq" and sig_map.get(feat):
                 mark = ("*", _SIG_COLOR, 22)
             elif mode == "bayes":
@@ -1424,14 +1605,30 @@ def plot_hrf_descriptors(desc: pd.DataFrame, label: str = "experiment",
             if mark is not None:
                 glyph, mcol, mfs = mark
                 if sig_loc == "top":
-                    ax.annotate(glyph, xy=(0.5, 0.97), xycoords="axes fraction",
-                                ha="center", va="top", color=mcol,
-                                fontsize=mfs, fontweight="bold", zorder=7)
-                else:                                    # beside the star
-                    ax.annotate(glyph, xy=(x_star, mu0), xytext=(14, 4),
-                                textcoords="offset points", ha="left",
-                                va="bottom", color=mcol, fontsize=mfs - 3,
-                                fontweight="bold", zorder=7)
+                    ax.annotate(
+                        glyph,
+                        xy=(0.5, 0.97),
+                        xycoords="axes fraction",
+                        ha="center",
+                        va="top",
+                        color=mcol,
+                        fontsize=mfs,
+                        fontweight="bold",
+                        zorder=7,
+                    )
+                else:  # beside the star
+                    ax.annotate(
+                        glyph,
+                        xy=(x_star, mu0),
+                        xytext=(14, 4),
+                        textcoords="offset points",
+                        ha="left",
+                        va="bottom",
+                        color=mcol,
+                        fontsize=mfs - 3,
+                        fontweight="bold",
+                        zorder=7,
+                    )
 
         if feat in _DESCRIPTOR_EXP:
             _lock_exponent(ax, _DESCRIPTOR_EXP[feat])
@@ -1445,41 +1642,55 @@ def plot_hrf_descriptors(desc: pd.DataFrame, label: str = "experiment",
     # --- HRF ensemble side panel -------------------------------------------
     if hrf_ax is not None:
         import seaborn as sns
+
         arr = np.squeeze(np.asarray(hrf_ensemble))
         if arr.ndim == 1:
             arr = arr[None, :]
         t = np.arange(arr.shape[1]) * dt
-        df_hrf = pd.DataFrame({"time[s]": np.tile(t, arr.shape[0]),
-                               "au": arr.ravel()})
-        sns.lineplot(data=df_hrf, x="time[s]", y="au", errorbar="sd",
-                     ax=hrf_ax, alpha=0.8, color="#5b9bd5",
-                     label="HRF estimation")
+        df_hrf = pd.DataFrame({"time[s]": np.tile(t, arr.shape[0]), "au": arr.ravel()})
+        sns.lineplot(
+            data=df_hrf,
+            x="time[s]",
+            y="au",
+            errorbar="sd",
+            ax=hrf_ax,
+            alpha=0.8,
+            color="#5b9bd5",
+            label="HRF estimation",
+        )
         if hrf_true is not None:
             ht = np.asarray(hrf_true).ravel()
-            hrf_ax.plot(t[:len(ht)], ht, color=_TRUTH_COLOR, lw=1.8, ls="--",
-                        label="Theoretic HRF")
+            hrf_ax.plot(
+                t[: len(ht)], ht, color=_TRUTH_COLOR, lw=1.8, ls="--", label="Theoretic HRF"
+            )
         hrf_ax.set_xlabel("time [s]", fontsize=15)
         hrf_ax.set_ylabel("a.u.", fontsize=14)
         hrf_ax.legend(fontsize=14, frameon=False, loc="upper right")
 
     # --- one shared figure-level legend ------------------------------------
-    handles = [mpatches.Patch(color=_TRUTH_COLOR, label="ground truth (numerical/theoretic)"),
-               mpatches.Patch(color=_MEDIAN_COLOR, label="median")]
+    handles = [
+        mpatches.Patch(color=_TRUTH_COLOR, label="ground truth (numerical/theoretic)"),
+        mpatches.Patch(color=_MEDIAN_COLOR, label="median"),
+    ]
     if raincloud:
         handles.append(mpatches.Patch(color=_CLOUD_COLOR, label="density (raw points)"))
     else:
         handles.append(mpatches.Patch(color=_MEAN_COLOR, label="mean"))
     if show_significance and gt is not None:
         if mode == "bayes":
-            handles.append(mlines.Line2D([], [], color=_ROPE_COLOR, lw=1.4,
-                                         label="ROPE (±Δ tolerance bar)"))
-            handles.append(mpatches.Patch(color=_SIG_COLOR,
-                                          label="* biased (HDI outside ROPE)"))
-            handles.append(mpatches.Patch(color=_UNDECIDED_COLOR,
-                                          label="? undecided (HDI straddles ROPE)"))
+            handles.append(
+                mlines.Line2D([], [], color=_ROPE_COLOR, lw=1.4, label="ROPE (±Δ tolerance bar)")
+            )
+            handles.append(mpatches.Patch(color=_SIG_COLOR, label="* biased (HDI outside ROPE)"))
+            handles.append(
+                mpatches.Patch(color=_UNDECIDED_COLOR, label="? undecided (HDI straddles ROPE)")
+            )
         elif mode == "freq":
-            handles.append(mpatches.Patch(color=_SIG_COLOR,
-                                          label=f"* differs from truth (p<{alpha:g}, Bonferroni)"))
+            handles.append(
+                mpatches.Patch(
+                    color=_SIG_COLOR, label=f"* differs from truth (p<{alpha:g}, Bonferroni)"
+                )
+            )
     # "outside lower center" (constrained-layout-aware placement) reserves
     # real space for the legend row instead of floating it via bbox_to_anchor,
     # which the layout engine doesn't budget for -- that mismatch is what let
@@ -1491,20 +1702,28 @@ def plot_hrf_descriptors(desc: pd.DataFrame, label: str = "experiment",
     # canvas can afford more columns.
     legend_ncol = min(len(handles), 3) if show_hrf else min(len(handles), 2)
     legend_fs = 13 if show_hrf else 11
-    fig.legend(handles=handles, loc="outside lower center",
-               ncol=legend_ncol, fontsize=legend_fs, frameon=False)
+    fig.legend(
+        handles=handles,
+        loc="outside lower center",
+        ncol=legend_ncol,
+        fontsize=legend_fs,
+        frameon=False,
+    )
     if title:
         fig.suptitle(title, fontsize=20)
     return fig, {"boxes": boxes, "hrf": hrf_ax}
 
 
-def plot_descriptor_comparison(desc_a: pd.DataFrame, desc_b: pd.DataFrame,
-                               labels: tuple[str, str] = ("A", "B"),
-                               colors: tuple[str, str] = GROUP_PALETTE[:2],
-                               stats_df: pd.DataFrame | None = None,
-                               style: str = "box",
-                               features: Sequence[str] = DESCRIPTORS,
-                               axes=None):
+def plot_descriptor_comparison(
+    desc_a: pd.DataFrame,
+    desc_b: pd.DataFrame,
+    labels: tuple[str, str] = ("A", "B"),
+    colors: tuple[str, str] = GROUP_PALETTE[:2],
+    stats_df: pd.DataFrame | None = None,
+    style: str = "box",
+    features: Sequence[str] = DESCRIPTORS,
+    axes=None,
+):
     """Per-descriptor distributions for two groups (paper Fig. descriptor).
 
     ``style``: ``"box"`` (default) draws filled boxplots + jittered points;
@@ -1529,6 +1748,7 @@ def plot_descriptor_comparison(desc_a: pd.DataFrame, desc_b: pd.DataFrame,
     Returns ``(fig, axes)``.
     """
     import matplotlib.pyplot as plt
+
     features = list(features)
     if axes is None:
         ncol = 4
@@ -1538,8 +1758,7 @@ def plot_descriptor_comparison(desc_a: pd.DataFrame, desc_b: pd.DataFrame,
         # print at their literal point size instead of being shrunk by a
         # later \includegraphics rescale.
         width_per_col = 3.3
-        fig, axes = plt.subplots(nrow, ncol,
-                                 figsize=(width_per_col * ncol, 2.7 * nrow))
+        fig, axes = plt.subplots(nrow, ncol, figsize=(width_per_col * ncol, 2.7 * nrow))
         axes = np.atleast_1d(axes).ravel()
     else:
         fig = axes[0].figure
@@ -1571,10 +1790,17 @@ def plot_descriptor_comparison(desc_a: pd.DataFrame, desc_b: pd.DataFrame,
                 }.get(str(r["verdict"]), (None, None, None))
                 if glyph is not None:
                     lo, hi = ax.get_ylim()
-                    ax.set_ylim(lo, hi + 0.12 * (hi - lo))   # headroom for the glyph
-                    ax.annotate(glyph, xy=(0.5, 0.97), xycoords="axes fraction",
-                                ha="center", va="top", color=gcol,
-                                fontsize=gfs, fontweight="bold")
+                    ax.set_ylim(lo, hi + 0.12 * (hi - lo))  # headroom for the glyph
+                    ax.annotate(
+                        glyph,
+                        xy=(0.5, 0.97),
+                        xycoords="axes fraction",
+                        ha="center",
+                        va="top",
+                        color=gcol,
+                        fontsize=gfs,
+                        fontweight="bold",
+                    )
             else:
                 # Frequentist significance bracket (compare_groups).
                 sig_col = [c for c in stats_df.columns if c.startswith("significant")][0]
@@ -1583,10 +1809,11 @@ def plot_descriptor_comparison(desc_a: pd.DataFrame, desc_b: pd.DataFrame,
                     ymin = min(a.min() if len(a) else 0, b.min() if len(b) else 0)
                     yr = (ymax - ymin) or 1.0
                     y = ymax + 0.08 * yr
-                    ax.plot([1, 1, 2, 2], [y, y + 0.03*yr, y + 0.03*yr, y],
-                            lw=0.8, color="black")
-                    ax.text(1.5, y + 0.04*yr, "*", ha="center", va="bottom", fontsize=13)
-                    ax.set_ylim(top=y + 0.18*yr)
+                    ax.plot(
+                        [1, 1, 2, 2], [y, y + 0.03 * yr, y + 0.03 * yr, y], lw=0.8, color="black"
+                    )
+                    ax.text(1.5, y + 0.04 * yr, "*", ha="center", va="bottom", fontsize=13)
+                    ax.set_ylim(top=y + 0.18 * yr)
     for k in range(len(features), len(axes)):
         axes[k].set_visible(False)
     fig.tight_layout()
@@ -1610,6 +1837,7 @@ def plot_descriptor_comparison(desc_a: pd.DataFrame, desc_b: pd.DataFrame,
 #   * the ``'Overall_sim_time'`` typo (silently ignored in the notebook) is
 #     corrected to ``'stimuli_time'``.
 
+
 def _as_states(obj) -> dict[str, np.ndarray]:
     """Normalise any accepted container to ``{state: (n_runs, T)}``.
 
@@ -1617,9 +1845,9 @@ def _as_states(obj) -> dict[str, np.ndarray]:
     :class:`FilterResult`, a plain ``{key: (n_runs, T)}`` dict, or the
     notebook's ``{key: {'noNan': arr}}`` wrapper.
     """
-    if hasattr(obj, "filtered"):            # ExperimentResult -> its FilterResult
+    if hasattr(obj, "filtered"):  # ExperimentResult -> its FilterResult
         obj = obj.filtered
-    if hasattr(obj, "states"):              # FilterResult (or anything exposing states)
+    if hasattr(obj, "states"):  # FilterResult (or anything exposing states)
         return obj.states
     out = {}
     for k, v in obj.items():
@@ -1643,12 +1871,14 @@ def _arr2df(arr: np.ndarray, key: str, dt: float = 0.01) -> pd.DataFrame:
     if a.shape != (n_cells, T):
         a = a.reshape(n_cells, T)
     time_vals = np.arange(T) * dt
-    return pd.DataFrame({
-        "time[s]": np.tile(time_vals, n_cells),
-        "iter": np.repeat(np.arange(n_cells), T),
-        "stateVar": np.repeat(key, n_cells * T),
-        "au": a.ravel(),
-    })
+    return pd.DataFrame(
+        {
+            "time[s]": np.tile(time_vals, n_cells),
+            "iter": np.repeat(np.arange(n_cells), T),
+            "stateVar": np.repeat(key, n_cells * T),
+            "au": a.ravel(),
+        }
+    )
 
 
 def _bold_per_iter(df_hrf: pd.DataFrame, stimulus, stim_time, bpl) -> pd.DataFrame:
@@ -1661,10 +1891,10 @@ def _bold_per_iter(df_hrf: pd.DataFrame, stimulus, stim_time, bpl) -> pd.DataFra
     import torch
 
     def _one(group):
-        hrf = torch.tensor(group["au"].values, device="cpu",
-                           requires_grad=False, dtype=torch.float32)
-        bold, tt = bpl.tofit(_to_cpu(stimulus), hrf,
-                             stim_time[-1].item() + 0.01)
+        hrf = torch.tensor(
+            group["au"].values, device="cpu", requires_grad=False, dtype=torch.float32
+        )
+        bold, tt = bpl.tofit(_to_cpu(stimulus), hrf, stim_time[-1].item() + 0.01)
         bold = bold.cpu().view(-1, 1)
         tt = tt.cpu().view(-1, 1)
         res = torch.concat((tt, bold), dim=1).detach().numpy()
@@ -1673,9 +1903,15 @@ def _bold_per_iter(df_hrf: pd.DataFrame, stimulus, stim_time, bpl) -> pd.DataFra
     return df_hrf.groupby("iter").apply(_one, include_groups=False).reset_index()
 
 
-def _overall_bold_panel(ax, df_hrf: pd.DataFrame, data_params: dict, bpl,
-                        color=None, est_label: str = "Estimated BOLD",
-                        show_data: bool = True) -> None:
+def _overall_bold_panel(
+    ax,
+    df_hrf: pd.DataFrame,
+    data_params: dict,
+    bpl,
+    color=None,
+    est_label: str = "Estimated BOLD",
+    show_data: bool = True,
+) -> None:
     """Draw one "overall" BOLD-fitting panel: measured data (scatter) + the
     ensemble-reconstructed BOLD (mean +/- SD band, offset-aligned to the data)
     + the stimulus train. Mirrors the ``ax4`` panel of
@@ -1696,12 +1932,11 @@ def _overall_bold_panel(ax, df_hrf: pd.DataFrame, data_params: dict, bpl,
     overall = _bold_per_iter(df_hrf, Overall_stimuli, stimuli_time, bpl)
     offset = 0.0
     if Bold_data_time is not None:
-        hrf_mean = df_hrf.pivot(values="au", index="iter",
-                                columns="time[s]").mean(axis=0)
-        hrf_mean = torch.tensor(hrf_mean.values, dtype=torch.float32,
-                                    device="cpu")
-        ov_mean, ov_time = bpl.tofit(_to_cpu(Overall_stimuli), hrf_mean,
-                                     stimuli_time[-1].item() + 0.01)
+        hrf_mean = df_hrf.pivot(values="au", index="iter", columns="time[s]").mean(axis=0)
+        hrf_mean = torch.tensor(hrf_mean.values, dtype=torch.float32, device="cpu")
+        ov_mean, ov_time = bpl.tofit(
+            _to_cpu(Overall_stimuli), hrf_mean, stimuli_time[-1].item() + 0.01
+        )
         idx, _ = bpl.timeBall(_to_cpu(Bold_data_time), ov_time)
         idx = idx.detach().cpu()
         bvals = Bold_Signal.values if hasattr(Bold_Signal, "values") else np.asarray(Bold_Signal)
@@ -1709,25 +1944,38 @@ def _overall_bold_panel(ax, df_hrf: pd.DataFrame, data_params: dict, bpl,
 
     if show_data and Bold_data_time is not None:
         bvals = Bold_Signal.values if hasattr(Bold_Signal, "values") else np.asarray(Bold_Signal)
-        ax.scatter(bpl.tensor2np(Bold_data_time), bvals, label="data", s=12,
-                   color=color, alpha=0.6)
-    sns.lineplot(data=overall.assign(au=lambda d: offset + d["au"]),
-                 x="time", y="au", err_style="band", errorbar="sd",
-                 alpha=0.8, ax=ax, label=est_label, color=color)
-    ax.plot(bpl.tensor2np(stimuli_time), bpl.tensor2np(Overall_stimuli),
-            color="green", label="Stimulus")
+        ax.scatter(bpl.tensor2np(Bold_data_time), bvals, label="data", s=12, color=color, alpha=0.6)
+    sns.lineplot(
+        data=overall.assign(au=lambda d: offset + d["au"]),
+        x="time",
+        y="au",
+        err_style="band",
+        errorbar="sd",
+        alpha=0.8,
+        ax=ax,
+        label=est_label,
+        color=color,
+    )
+    ax.plot(
+        bpl.tensor2np(stimuli_time), bpl.tensor2np(Overall_stimuli), color="green", label="Stimulus"
+    )
     ax.legend(fontsize=12, loc="lower center", ncol=3)
-    ax.set_xlabel("time[s]"); ax.set_ylabel("au")
+    ax.set_xlabel("time[s]")
+    ax.set_ylabel("au")
 
 
-def plot_ensemble_states(states, *, dt: float = 0.01,
-                         numerical_solutions: dict | None = None,
-                         first_non_zero_index: int = 0,
-                         title: str = "Ensemble fit",
-                         data_params: dict | None = None,
-                         show_bold_signal: bool = False,
-                         figsize: tuple[float, float] | None = None,
-                         axes=None):
+def plot_ensemble_states(
+    states,
+    *,
+    dt: float = 0.01,
+    numerical_solutions: dict | None = None,
+    first_non_zero_index: int = 0,
+    title: str = "Ensemble fit",
+    data_params: dict | None = None,
+    show_bold_signal: bool = False,
+    figsize: tuple[float, float] | None = None,
+    axes=None,
+):
     """Ensemble state/HRF (and optionally BOLD) fit for one experiment.
 
     ``states`` is a :class:`FilterResult`, a ``{state: (n_runs, T)}`` dict, or
@@ -1764,8 +2012,10 @@ def plot_ensemble_states(states, *, dt: float = 0.01,
     if show_bold_signal:
         fig = plt.figure(figsize=fs, layout="constrained")
         gs = GridSpec(3, 4, figure=fig)
-        ax0 = fig.add_subplot(gs[0:2, 0]); ax1 = fig.add_subplot(gs[0:2, 1])
-        ax2 = fig.add_subplot(gs[0:2, 2]); ax3 = fig.add_subplot(gs[0:2, 3])
+        ax0 = fig.add_subplot(gs[0:2, 0])
+        ax1 = fig.add_subplot(gs[0:2, 1])
+        ax2 = fig.add_subplot(gs[0:2, 2])
+        ax3 = fig.add_subplot(gs[0:2, 3])
         ax4 = fig.add_subplot(gs[2, :])
     else:
         fig, axs = plt.subplots(1, 3, figsize=fs, layout="constrained")
@@ -1773,31 +2023,64 @@ def plot_ensemble_states(states, *, dt: float = 0.01,
     fig.suptitle(title, fontsize=18)
 
     def _panel(ax, frame, name, num_keys):
-        sns.lineplot(data=frame, x="time[s]", y="au", err_style="band",
-                     errorbar="sd", n_boot=100, ls="-", alpha=0.7,
-                     hue="stateVar", ax=ax)
+        sns.lineplot(
+            data=frame,
+            x="time[s]",
+            y="au",
+            err_style="band",
+            errorbar="sd",
+            n_boot=100,
+            ls="-",
+            alpha=0.7,
+            hue="stateVar",
+            ax=ax,
+        )
         if numerical_solutions is not None:
             for nk, col in num_keys:
                 if nk in numerical_solutions:
-                    ax.plot(t_plot, np.asarray(numerical_solutions[nk]).ravel(),
-                            "--", lw=1, c=col, label=f"Numerical {nk}")
+                    ax.plot(
+                        t_plot,
+                        np.asarray(numerical_solutions[nk]).ravel(),
+                        "--",
+                        lw=1,
+                        c=col,
+                        label=f"Numerical {nk}",
+                    )
         ax.axvline(x=t_plot[first_non_zero_index], color="r", ls="--")
         ax.xaxis.set_minor_locator(MultipleLocator(2.5))
         ax.legend(fontsize=11, frameon=False)
-        ax.set_xlabel("time[s]"); ax.set_ylabel("au"); ax.set_title(name)
+        ax.set_xlabel("time[s]")
+        ax.set_ylabel("au")
+        ax.set_title(name)
 
-    _panel(ax0, pd.concat([dfs["f"], dfs["m"]], ignore_index=True),
-           "f_in and m", [("f", "midnightblue"), ("m", "orange")])
-    _panel(ax1, pd.concat([dfs["v"], dfs["q"]], ignore_index=True),
-           "v and q", [("v", "midnightblue"), ("q", "midnightblue")])
+    _panel(
+        ax0,
+        pd.concat([dfs["f"], dfs["m"]], ignore_index=True),
+        "f_in and m",
+        [("f", "midnightblue"), ("m", "orange")],
+    )
+    _panel(
+        ax1,
+        pd.concat([dfs["v"], dfs["q"]], ignore_index=True),
+        "v and q",
+        [("v", "midnightblue"), ("q", "midnightblue")],
+    )
     _panel(ax2, dfs["hrf"], "HRF", [("hrf", "midnightblue")])
 
     if show_bold_signal:
         if data_params is None:
             raise ValueError("data_params must be provided when show_bold_signal=True")
         bpl = _get_bpl()
-        required = ["Bold_Signal", "Sti_Onsets", "TR", "stim_length [seg]",
-                    "stimulus", "stimulus_time", "stimuli", "stimuli_time"]
+        required = [
+            "Bold_Signal",
+            "Sti_Onsets",
+            "TR",
+            "stim_length [seg]",
+            "stimulus",
+            "stimulus_time",
+            "stimuli",
+            "stimuli_time",
+        ]
         missing = [k for k in required if k not in data_params]
         if missing:
             raise ValueError(f"data_params missing keys: {missing}")
@@ -1818,23 +2101,35 @@ def plot_ensemble_states(states, *, dt: float = 0.01,
         offset = 0.0
         if Bold_data_time is not None:
             import torch
-            hrf_mean = dfs["hrf"].pivot(values="au", index="iter",
-                                        columns="time[s]").mean(axis=0)
-            hrf_mean = torch.tensor(hrf_mean.values, dtype=torch.float32,
-                                    device="cpu")
-            ov_mean, ov_time = bpl.tofit(Overall_stimuli, hrf_mean,
-                                         stimuli_time[-1].item() + 0.01)
+
+            hrf_mean = dfs["hrf"].pivot(values="au", index="iter", columns="time[s]").mean(axis=0)
+            hrf_mean = torch.tensor(hrf_mean.values, dtype=torch.float32, device="cpu")
+            ov_mean, ov_time = bpl.tofit(Overall_stimuli, hrf_mean, stimuli_time[-1].item() + 0.01)
             idx, _ = bpl.timeBall(Bold_data_time, ov_time)
             idx = idx.detach().cpu()
-            bvals = Bold_Signal.values if hasattr(Bold_Signal, "values") else np.asarray(Bold_Signal)
+            bvals = (
+                Bold_Signal.values if hasattr(Bold_Signal, "values") else np.asarray(Bold_Signal)
+            )
             offset = -np.mean(bpl.tensor2np(ov_mean[idx]) - bvals)
 
-        sns.lineplot(data=single.assign(au=lambda d: offset + d["au"]),
-                     x="time", y="au", err_style="band", errorbar="sd",
-                     n_boot=100, alpha=0.7, ax=ax3, label="Estimated \nBOLD")
-        ax3.plot(np.asarray(stimulus_time.cpu()) if hasattr(stimulus_time, "cpu")
-                 else stimulus_time,
-                 bpl.tensor2np(stimulus), color="green", alpha=0.7, label="Stimulus")
+        sns.lineplot(
+            data=single.assign(au=lambda d: offset + d["au"]),
+            x="time",
+            y="au",
+            err_style="band",
+            errorbar="sd",
+            n_boot=100,
+            alpha=0.7,
+            ax=ax3,
+            label="Estimated \nBOLD",
+        )
+        ax3.plot(
+            np.asarray(stimulus_time.cpu()) if hasattr(stimulus_time, "cpu") else stimulus_time,
+            bpl.tensor2np(stimulus),
+            color="green",
+            alpha=0.7,
+            label="Stimulus",
+        )
 
         # stimulus-locked epochs of the measured signal, as in the notebook's
         # plot_balloon_fitting: the point of this panel is the single-trial
@@ -1842,46 +2137,68 @@ def plot_ensemble_states(states, *, dt: float = 0.01,
         bvals = Bold_Signal.values if hasattr(Bold_Signal, "values") else np.asarray(Bold_Signal)
         try:
             Bold_segments, time_corrected = bpl.segmentData(
-                bvals, Sti_Onsets=Sti_Onsets,
+                bvals,
+                Sti_Onsets=Sti_Onsets,
                 time_bf_stim=data_params.get("time_bf_stim", TR),
-                t0s=data_params.get("t0", 0), TR=TR)
+                t0s=data_params.get("t0", 0),
+                TR=TR,
+            )
             for _tc, _seg in zip(time_corrected, Bold_segments):
-                ax3.scatter(bpl.tensor2np(_tc), bpl.tensor2np(_seg),
-                            color="orange", s=12, alpha=0.8)
-        except Exception as exc:                      # pragma: no cover
+                ax3.scatter(
+                    bpl.tensor2np(_tc), bpl.tensor2np(_seg), color="orange", s=12, alpha=0.8
+                )
+        except Exception as exc:  # pragma: no cover
             warnings.warn(f"segmentData failed, ax3 epochs omitted: {exc}")
 
-        ax3.legend(fontsize=10, frameon=False, loc = 'upper right', ncol = 1)
-        ax3.set_xlabel("time[s]"); ax3.set_ylabel("au")
-        
+        ax3.legend(fontsize=10, frameon=False, loc="upper right", ncol=1)
+        ax3.set_xlabel("time[s]")
+        ax3.set_ylabel("au")
+
         ax3.set_title("Estimated BOLD, single stimulus")
 
         if Bold_data_time is not None:
             ax4.scatter(bpl.tensor2np(Bold_data_time), bvals, color="orange", label="data", s=12)
-        sns.lineplot(data= overall.assign(au=lambda d: offset + d["au"]),
-                     x="time", y="au", err_style="band", errorbar="sd",
-                     alpha=0.7, ax=ax4, label="Estimated BOLD")
-        ax4.plot(bpl.tensor2np(stimuli_time), bpl.tensor2np(Overall_stimuli),
-                 color="green", label="Stimuli")
-        ax4.legend(fontsize=12, bbox_to_anchor=(0.75, -0.5), loc="lower center", ncol=3, frameon=False)
-        ax4.set_xlabel("time[s]"); ax4.set_ylabel("au")
+        sns.lineplot(
+            data=overall.assign(au=lambda d: offset + d["au"]),
+            x="time",
+            y="au",
+            err_style="band",
+            errorbar="sd",
+            alpha=0.7,
+            ax=ax4,
+            label="Estimated BOLD",
+        )
+        ax4.plot(
+            bpl.tensor2np(stimuli_time),
+            bpl.tensor2np(Overall_stimuli),
+            color="green",
+            label="Stimuli",
+        )
+        ax4.legend(
+            fontsize=12, bbox_to_anchor=(0.75, -0.5), loc="lower center", ncol=3, frameon=False
+        )
+        ax4.set_xlabel("time[s]")
+        ax4.set_ylabel("au")
         ax4.set_title("BOLD fitting, estimation and data")
-        ax4.set_ylim(overall["au"].min()*8, overall["au"].max()*1.5)
+        ax4.set_ylim(overall["au"].min() * 8, overall["au"].max() * 1.5)
         return fig, (ax0, ax1, ax2, ax3, ax4)
 
     return fig, (ax0, ax1, ax2)
 
 
-
-def plot_ensemble_comparison(states_list: Sequence, labels: Sequence[str],
-                             *, dt: float = 0.01,
-                             numerical_solutions: dict | None = None,
-                             first_non_zero_index: int = 0,
-                             title: str = "Ensemble comparison",
-                             colors: Sequence | None = None,
-                             show_bold_signal: bool = False,
-                             data_params_list: Sequence[dict] | None = None,
-                             figsize: tuple[float, float] | None = None):
+def plot_ensemble_comparison(
+    states_list: Sequence,
+    labels: Sequence[str],
+    *,
+    dt: float = 0.01,
+    numerical_solutions: dict | None = None,
+    first_non_zero_index: int = 0,
+    title: str = "Ensemble comparison",
+    colors: Sequence | None = None,
+    show_bold_signal: bool = False,
+    data_params_list: Sequence[dict] | None = None,
+    figsize: tuple[float, float] | None = None,
+):
     """Overlay n ensembles (e.g. right vs left) on shared state/HRF axes.
 
     ``states_list`` is a list of the containers accepted by
@@ -1896,7 +2213,7 @@ def plot_ensemble_comparison(states_list: Sequence, labels: Sequence[str],
     :func:`plot_ensemble_states`), in the same order as ``states_list``, plus
     ``torch`` and ``balloonpinnlib``. Without it the three state/HRF panels use
     only numpy + seaborn.
-    
+
     ``figsize`` overrides the drawn canvas; the defaults are the notebook
     geometry, (16, 6) for the state row and (16, 6 + 2.2 per group) with
     ``show_bold_signal=True``. These are screen/slide sized, NOT journal page
@@ -1914,7 +2231,8 @@ def plot_ensemble_comparison(states_list: Sequence, labels: Sequence[str],
         if n > len(GROUP_PALETTE):
             raise ValueError(
                 f"{n} groups but GROUP_PALETTE defines only {len(GROUP_PALETTE)} "
-                "colours; pass an explicit `colors=` sequence.")
+                "colours; pass an explicit `colors=` sequence."
+            )
         colors = GROUP_PALETTE[:n]
 
     sts = [_as_states(s) for s in states_list]
@@ -1935,24 +2253,26 @@ def plot_ensemble_comparison(states_list: Sequence, labels: Sequence[str],
     # the group's identity.
     def _shade(hexc, factor):
         r, g, b = mcolors.to_rgb(hexc)
-        if factor < 1:                      # darken
+        if factor < 1:  # darken
             return (r * factor, g * factor, b * factor)
         return tuple(min(1.0, c + (1 - c) * (factor - 1)) for c in (r, g, b))
 
     palette = {}
     for i, lbl in enumerate(labels):
         base = colors[i]
-        palette[f"hrf ({lbl})"] = base                      # pure group colour
+        palette[f"hrf ({lbl})"] = base  # pure group colour
         palette[f"f ({lbl})"] = palette[f"v ({lbl})"] = _shade(base, 0.65)  # darker
-        palette[f"m ({lbl})"] = palette[f"q ({lbl})"] = _shade(base, 1.5)   # lighter
+        palette[f"m ({lbl})"] = palette[f"q ({lbl})"] = _shade(base, 1.5)  # lighter
 
     if show_bold_signal:
         if data_params_list is None or len(data_params_list) != n:
             raise ValueError(
                 "show_bold_signal=True needs data_params_list: one data_params "
                 f"dict per group (got {None if data_params_list is None else len(data_params_list)}, "
-                f"need {n}).")
+                f"need {n})."
+            )
         from matplotlib.gridspec import GridSpec
+
         fs = figsize if figsize is not None else (16, 6 + 2.2 * n)
         fig = plt.figure(figsize=fs, layout="constrained")
         gs = GridSpec(2 + n, 3, figure=fig, height_ratios=[1, 1] + [0.9] * n)
@@ -1962,42 +2282,66 @@ def plot_ensemble_comparison(states_list: Sequence, labels: Sequence[str],
         bold_axes = [fig.add_subplot(gs[2 + i, :]) for i in range(n)]
     else:
         fs = figsize if figsize is not None else (16, 6)
-        fig, (ax0, ax1, ax2) = plt.subplots(1, 3, figsize=fs,
-                                            layout="constrained")
+        fig, (ax0, ax1, ax2) = plt.subplots(1, 3, figsize=fs, layout="constrained")
         bold_axes = []
     fig.suptitle(title, fontsize=18)
 
     def _panel(ax, frame, name, num):
-        sns.lineplot(data=frame, x="time[s]", y="au", hue="curve",
-                     palette=palette, err_style="band", errorbar="sd",
-                     n_boot=100, alpha=0.75, ax=ax)
+        sns.lineplot(
+            data=frame,
+            x="time[s]",
+            y="au",
+            hue="curve",
+            palette=palette,
+            err_style="band",
+            errorbar="sd",
+            n_boot=100,
+            alpha=0.75,
+            ax=ax,
+        )
         if numerical_solutions is not None:
             for nk, col in num:
                 if nk in numerical_solutions:
-                    ax.plot(t_plot, np.asarray(numerical_solutions[nk]).ravel(),
-                            "--", lw=1, c=col, label=f"Num {nk}")
+                    ax.plot(
+                        t_plot,
+                        np.asarray(numerical_solutions[nk]).ravel(),
+                        "--",
+                        lw=1,
+                        c=col,
+                        label=f"Num {nk}",
+                    )
         ax.axvline(x=t_plot[first_non_zero_index], color="r", ls="--", lw=1)
         ax.xaxis.set_minor_locator(MultipleLocator(2.5))
         ax.legend(fontsize=10)
-        ax.set_xlabel("time[s]"); ax.set_ylabel("au"); ax.set_title(name)
+        ax.set_xlabel("time[s]")
+        ax.set_ylabel("au")
+        ax.set_title(name)
 
-    _panel(ax0, pd.concat([_long("f"), _long("m")], ignore_index=True),
-           "f_in and m", [("f", "midnightblue"), ("m", "orange")])
-    _panel(ax1, pd.concat([_long("v"), _long("q")], ignore_index=True),
-           "v and q", [("v", "midnightblue"), ("q", "midnightblue")])
+    _panel(
+        ax0,
+        pd.concat([_long("f"), _long("m")], ignore_index=True),
+        "f_in and m",
+        [("f", "midnightblue"), ("m", "orange")],
+    )
+    _panel(
+        ax1,
+        pd.concat([_long("v"), _long("q")], ignore_index=True),
+        "v and q",
+        [("v", "midnightblue"), ("q", "midnightblue")],
+    )
     _panel(ax2, _long("hrf"), "HRF", [("hrf", "midnightblue")])
 
     if show_bold_signal:
         bpl = _get_bpl()
         required = ["Bold_Signal", "stimuli", "stimuli_time"]
-        for i, (st, lbl, dp, ax) in enumerate(
-                zip(sts, labels, data_params_list, bold_axes)):
+        for i, (st, lbl, dp, ax) in enumerate(zip(sts, labels, data_params_list, bold_axes)):
             missing = [k for k in required if k not in dp]
             if missing:
                 raise ValueError(f"data_params_list[{i}] ({lbl}) missing keys: {missing}")
             df_hrf = _arr2df(st["hrf"], "hrf", dt=dt)
-            _overall_bold_panel(ax, df_hrf, dp, bpl, color=colors[i],
-                                est_label=f"Est. BOLD ({lbl})")
+            _overall_bold_panel(
+                ax, df_hrf, dp, bpl, color=colors[i], est_label=f"Est. BOLD ({lbl})"
+            )
             ax.set_title(f"BOLD fitting — {lbl}")
         return fig, (ax0, ax1, ax2, *bold_axes)
 

@@ -136,7 +136,7 @@ def compute_temporal_weights(
     cumsum_losses = torch.cumsum(segment_losses.detach(), dim=0)
 
     # Shift right by one: weights[i] = exp(-ε * cumsum[i-1]), weights[0] = 1
-    exponents = torch.cat([cumsum_losses.new_zeros(1), cumsum_losses[:-1]])   # (n_segments,)
+    exponents = torch.cat([cumsum_losses.new_zeros(1), cumsum_losses[:-1]])  # (n_segments,)
 
     return torch.exp(-epsilon * exponents)
 
@@ -144,10 +144,14 @@ def compute_temporal_weights(
 # Loss modules that are an elementwise loss followed by a mean/sum: they can be
 # evaluated once on the whole residual and reduced per segment (segment_losses).
 _ELEMENTWISE_LOSSES = {
-    nn.MSELoss:      lambda f, r: F.mse_loss(r, torch.zeros_like(r), reduction="none"),
-    nn.L1Loss:       lambda f, r: F.l1_loss(r, torch.zeros_like(r), reduction="none"),
-    nn.SmoothL1Loss: lambda f, r: F.smooth_l1_loss(r, torch.zeros_like(r), reduction="none", beta=f.beta),
-    nn.HuberLoss:    lambda f, r: F.huber_loss(r, torch.zeros_like(r), reduction="none", delta=f.delta),
+    nn.MSELoss: lambda f, r: F.mse_loss(r, torch.zeros_like(r), reduction="none"),
+    nn.L1Loss: lambda f, r: F.l1_loss(r, torch.zeros_like(r), reduction="none"),
+    nn.SmoothL1Loss: lambda f, r: F.smooth_l1_loss(
+        r, torch.zeros_like(r), reduction="none", beta=f.beta
+    ),
+    nn.HuberLoss: lambda f, r: F.huber_loss(
+        r, torch.zeros_like(r), reduction="none", delta=f.delta
+    ),
 }
 
 
@@ -172,10 +176,10 @@ def segment_losses(residual: torch.Tensor, meFn, n_segments: int) -> torch.Tenso
         segs = segment_temporal_residuals(residual, n_segments)
         return torch.stack([meFn(seg, torch.zeros_like(seg)) for seg in segs])
 
-    time_dim = residual.shape.index(max(residual.shape))     # same rule as segment_temporal_residuals
+    time_dim = residual.shape.index(max(residual.shape))  # same rule as segment_temporal_residuals
     e = elem(meFn, residual).movedim(time_dim, 0)
     N = e.shape[0]
-    e = e.reshape(N, -1)                                      # (time points, elements per time point)
+    e = e.reshape(N, -1)  # (time points, elements per time point)
     R = e.shape[1]
     mean = meFn.reduction == "mean"
     if N % n_segments == 0:
