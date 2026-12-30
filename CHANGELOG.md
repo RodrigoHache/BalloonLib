@@ -11,10 +11,6 @@ hemodynamic response functions using the Balloon model. It embeds the Balloon ha
 
 ## [Unreleased]
 
-### Fixed
-- `__url__` in `balloonlib/__init__.py` now points to github.com/RodrigoHache/BalloonLib
-- `examples/BalloonExample.ipynb` no longer tells readers to clone the separate BalloonModel repository; the simulator ships as `balloonlib.balloonmodellib`
-
 ---
 
 ## [0.1.0] - 2026-12-30
@@ -44,6 +40,10 @@ First public release.
 
 ### Removed
 - Unused legacy module `normaltimeballoonpin`
+
+### Fixed
+- `__url__` in `balloonlib/__init__.py` points to github.com/RodrigoHache/BalloonLib
+- `examples/BalloonExample.ipynb` no longer tells readers to clone the separate BalloonModel repository; the simulator ships as `balloonlib.balloonmodellib`
 
 ---
 
