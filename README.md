@@ -105,7 +105,7 @@ balloonlib/
 If you use BalloonLib in your research, please cite:
 
 ```bibtex
-@software{balloonlib2024,
+@software{balloonlib2026,
   author  = {Avaria, Rodrigo H.},
   title   = {BalloonLib: HRF Reconstruction via Physics-Informed Neural Networks},
   year    = {2026},
