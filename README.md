@@ -4,6 +4,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/)
 [![PyTorch](https://img.shields.io/badge/PyTorch-2.0%2B-ee4c2c.svg)](https://pytorch.org/)
+[![DOI](https://zenodo.org/badge/github/1220404158.svg)](https://doi.org/10.5281/zenodo.25806454)
 
 A Python library for **Hemodynamic Response Function (HRF) reconstruction**
 through the Balloon Model (Buxton 1998; Stephan 2007) using
@@ -22,7 +23,7 @@ from fMRI BOLD signals while respecting physiological dynamics.
 ### Key Features
 
 - **Multi-head PINN architecture** with Fourier feature mapping and
-  Random Weight Factorization (RWF)
+  Random Weight Factorisation (RWF)
 - **Adaptive loss balancing** (Bischof & Kraus 2021) for stable
   multi-objective training
 - **Causal temporal weighting** for sequential ODE learning
@@ -79,7 +80,7 @@ For complete working examples, see the notebooks in [`examples/`](examples/).
 
 ## Documentation
 
-Full API reference is available at
+The full API reference is available at
 [balloonlib.readthedocs.io](https://balloonlib.readthedocs.io).
 
 To build the docs locally:
@@ -96,7 +97,7 @@ balloonlib/
 ├── balloonpinnlib.py    # Core PINN model, loss, and training loop
 ├── balloonmodellib.py   # Balloon model physiological equations
 ├── plotting.py          # Visualisation utilities
-└── rwf_layers.py        # Random Weight Factorization layers
+└── rwf_layers.py        # Random Weight Factorisation layers
 ```
 
 ## Citation
@@ -107,8 +108,9 @@ If you use BalloonLib in your research, please cite:
 @software{balloonlib2024,
   author  = {Avaria, Rodrigo H.},
   title   = {BalloonLib: HRF Reconstruction via Physics-Informed Neural Networks},
-  year    = {2024},
+  year    = {2026},
   url     = {https://github.com/RodrigoHache/BalloonLib},
+  doi     = {10.5281/zenodo.25806455}
 }
 ```
 
