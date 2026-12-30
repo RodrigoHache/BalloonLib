@@ -35,7 +35,7 @@ __version__ = "0.1.0"
 __author__ = "Rodrigo H. Avaria"
 __license__ = "MIT"
 __email__ = "rodrigo.avaria@uv.cl"
-__url__ = "https://github.com/errehache/BalloonLib"
+__url__ = "https://github.com/RodrigoHache/BalloonLib"
 
 # submodules
 __all__ = [
