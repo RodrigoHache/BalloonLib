@@ -1,0 +1,24 @@
+cff-version: 1.2.0
+message: "If you use BalloonLib in your research, please cite it as below."
+title: "BalloonLib: HRF Reconstruction via Physics-Informed Neural Networks"
+type: software
+authors:
+  - family-names: "Avaria"
+    given-names: "Rodrigo H."
+version: "0.1.0"
+date-released: "2026-12-30"
+doi: "10.5281/zenodo.25806455"
+license: MIT
+repository-code: "https://github.com/RodrigoHache/BalloonLib"
+url: "https://balloonlib.readthedocs.io"
+abstract: >-
+  BalloonLib embeds the Balloon haemodynamic model as a physics constraint
+  inside a multi-headed neural network, enabling data-driven HRF estimation
+  from fMRI BOLD signals while respecting physiological dynamics.
+keywords:
+  - hemodynamic response function
+  - Balloon model
+  - fMRI
+  - BOLD
+  - physics-informed neural networks
+  - PyTorch
